@@ -79,10 +79,11 @@ type InputState struct {
 	// sealed that way, later events wait in held and are applied, in order,
 	// for the frames that follow. The result is the same as if the host had
 	// built a frame after every event, however it actually batches them.
-	sealed  bool
-	held    []inputEvent
-	replay  []inputEvent // scratch for re-queuing held
-	carried bool         // the next frame's input came out of held
+	sealed   bool
+	held     []inputEvent
+	heldHead int  // held[heldHead:] is still waiting
+	carried  bool // the next frame's input came out of held
+	dragged  bool // this frame already has motion with the button down
 }
 
 type eventKind uint8
@@ -128,16 +129,29 @@ func (in *InputState) AddText(s string) {
 // enqueue applies ev to the input for the next frame, or holds it for a
 // later one if that frame's input is already complete.
 func (in *InputState) enqueue(ev inputEvent) {
-	if in.sealed {
+	if in.sealed || in.pending() > 0 || !in.apply(ev) {
 		in.held = append(in.held, ev)
-		return
 	}
+}
+
+// pending is the number of events waiting for a later frame.
+func (in *InputState) pending() int { return len(in.held) - in.heldHead }
+
+// apply adds ev to this frame's input. It reports false, and seals the
+// frame, when ev has to wait for the next one.
+func (in *InputState) apply(ev inputEvent) bool {
 	// A press ends whatever was being typed: the text goes to the widget
 	// that has focus now, the press to the frame after.
 	if ev.kind == evPress && in.evTextLen > 0 {
 		in.sealed = true
-		in.held = append(in.held, ev)
-		return
+		return false
+	}
+	// Shift changing in the middle of a drag switches a slider between
+	// coarse and fine movement, measured from where the pointer was at that
+	// moment. Motion on either side of the change must not be merged.
+	if (ev.kind == evMotion || ev.kind == evRelease) && in.dragged && ev.shift != in.Shift {
+		in.sealed = true
+		return false
 	}
 	switch ev.kind {
 	case evKey:
@@ -153,6 +167,9 @@ func (in *InputState) enqueue(ev inputEvent) {
 		in.setPointer(ev)
 		if ev.held {
 			in.MouseDown = true
+		}
+		if in.MouseDown {
+			in.dragged = true
 		}
 	case evPress:
 		in.setPointer(ev)
@@ -174,6 +191,7 @@ func (in *InputState) enqueue(ev inputEvent) {
 		// own commit, and an up and a down must not cancel unseen.
 		in.sealed = true
 	}
+	return true
 }
 
 func (in *InputState) setPointer(ev inputEvent) {
@@ -205,13 +223,23 @@ func (in *InputState) ResetFrame() {
 	in.events = in.events[:0]
 	in.evKeys, in.evTextLen = 0, 0
 	in.sealed = false
+	in.dragged = false
 
-	in.carried = len(in.held) > 0
-	in.replay, in.held = in.held, in.replay[:0]
-	for _, ev := range in.replay {
-		in.enqueue(ev) // re-holds whatever follows the next seal
+	in.carried = in.pending() > 0
+	for in.pending() > 0 && !in.sealed && in.apply(in.held[in.heldHead]) {
+		in.held[in.heldHead] = inputEvent{} // drop the text reference
+		in.heldHead++
 	}
-	in.replay = in.replay[:0]
+	switch {
+	case in.pending() == 0:
+		in.held, in.heldHead = in.held[:0], 0
+	case in.heldHead > len(in.held)/2:
+		// Keep the backing array from growing while a host feeds events
+		// faster than frames use them.
+		n := copy(in.held, in.held[in.heldHead:])
+		clear(in.held[n:])
+		in.held, in.heldHead = in.held[:n], 0
+	}
 }
 
 // navQueued reports whether this frame's input includes a Nav Up/Down.

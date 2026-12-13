@@ -421,7 +421,7 @@ func (ctx *Context) WantCaptureKeyboard() bool {
 // this. A host that collects several events and then builds one frame should
 // keep building frames while it is true.
 func (ctx *Context) HasPendingInput() bool {
-	return ctx.Input.carried || len(ctx.Input.held) > 0 || ctx.focusMoved
+	return ctx.Input.carried || ctx.Input.pending() > 0 || ctx.focusMoved
 }
 
 // arrowsMoveFocus reports whether unused Up/Down keys move keyboard focus.

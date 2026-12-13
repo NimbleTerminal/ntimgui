@@ -146,6 +146,10 @@ func TestSameInputGivesSameResultWhateverTheFrameBoundaries(t *testing.T) {
 		{"slider release carries the position", seq(down(10, 0), up(70, 0)), "commit f=70"},
 		{"press on one slider, drag over another", seq(down(10, 0), drag(60, 1), up(60, 1)), "commit f=60"},
 		{"shift fine drag then plain motion", seq(down(10, 0), shiftDrag(70, 0), shiftUp(70, 0), move(95, 0)), "commit f=16"},
+		{"drag, then Shift goes down mid-drag", seq(down(10, 0), drag(60, 0), shiftDrag(70, 0), shiftUp(70, 0)), "commit f=61"},
+		{"drag, then release with Shift", seq(down(10, 0), drag(60, 0), shiftUp(70, 0)), "commit f=61"},
+		{"Shift on and off again mid-drag", seq(down(10, 0), drag(40, 0), shiftDrag(60, 0), drag(60, 0), shiftDrag(80, 0), shiftUp(80, 0)), "commit f=62"},
+		{"Shift released before the button", seq(down(10, 0), shiftDrag(70, 0), drag(80, 0), up(80, 0)), "commit f=80"},
 		{"back to back drags", seq(down(10, 0), up(10, 0), down(30, 0), up(30, 0)), "commit f=10\n  activate f\n  commit f=30"},
 		{"checkbox twice", seq(down(1, 2), up(1, 2), down(1, 2), up(1, 2)), "check=false"},
 		{"checkbox once", seq(down(1, 2), up(1, 2)), "commit check=true"},
@@ -196,5 +200,39 @@ func TestSameInputGivesSameResultWhateverTheFrameBoundaries(t *testing.T) {
 				check(fmt.Sprintf("random boundaries %d %v", trial, cuts), cuts)
 			}
 		})
+	}
+}
+
+// A large backlog drains one key per frame; each frame must only look at the
+// event it takes, not at everything still waiting.
+func TestLargeBacklogDrainsInOrderWithoutRescanning(t *testing.T) {
+	ctx := New(WithScreenSize(40, 4))
+	text := ""
+	build := func() {
+		ctx.BeginFrame()
+		ctx.TextInput("##t", &text, 30)
+		ctx.EndFrame()
+	}
+	ctx.ProcessInput(tea.MouseClickMsg{X: 2, Y: 0, Button: tea.MouseLeft})
+	ctx.ProcessInput(tea.MouseReleaseMsg{X: 2, Y: 0, Button: tea.MouseLeft})
+	const n = 4000
+	for i := range n {
+		ctx.ProcessInput(tea.KeyPressMsg{Code: 'x', Text: "x"})
+		if i%2 == 1 {
+			ctx.ProcessInput(tea.KeyPressMsg{Code: tea.KeyBackspace})
+		}
+	}
+	for frames := 0; ctx.HasPendingInput(); frames++ {
+		build()
+		if frames > 3*n {
+			t.Fatalf("backlog never drained")
+		}
+	}
+	build()
+	if want := strings.Repeat("x", n/2); text != want {
+		t.Fatalf("text has %d characters, want %d", len(text), len(want))
+	}
+	if cap(ctx.Input.held) > 4*n {
+		t.Fatalf("queue grew to %d slots for %d events", cap(ctx.Input.held), 2*n)
 	}
 }

@@ -65,10 +65,16 @@ func TestProcessInputPixelMouseMode(t *testing.T) {
 	if ctx.Input.MouseX != 7 || ctx.Input.MouseY != 3 || ctx.Input.HasPixelPos {
 		t.Fatalf("cell-mode motion: %+v", ctx.Input)
 	}
+	// The button is still down, so a change of Shift starts a new frame.
 	ctx.ProcessInput(tea.MouseMotionMsg{X: 7, Y: 3, Mod: tea.ModShift})
+	if ctx.Input.Shift || !ctx.HasPendingInput() {
+		t.Fatalf("Shift change mid-drag was merged into the motion before it")
+	}
+	runFrame(ctx, func() {})
 	if !ctx.Input.Shift {
 		t.Fatalf("Shift modifier on a mouse event was not recorded")
 	}
+	runFrame(ctx, func() {})
 	ctx.ProcessInput(tea.MouseMotionMsg{X: 7, Y: 3})
 	if ctx.Input.Shift {
 		t.Fatalf("Shift stayed set after an event without it")

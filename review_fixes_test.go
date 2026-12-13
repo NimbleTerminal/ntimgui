@@ -1168,7 +1168,7 @@ func TestDirectlyWrittenInputIsNotSplitAtTab(t *testing.T) {
 	ctx.Input.Keys = append(ctx.Input.Keys, KeyTab)
 	ctx.Input.Text = "AB"
 	build()
-	if len(ctx.Input.held) > 0 || ctx.Input.carried {
+	if ctx.Input.pending() > 0 || ctx.Input.carried {
 		t.Fatalf("directly written input was held back")
 	}
 	build()

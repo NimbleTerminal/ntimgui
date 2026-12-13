@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-13)
 
 ### Added
 
@@ -29,7 +29,7 @@
 
 ### Changed
 
-- **Several input events before one frame are now applied one step at a time.** Through `ProcessInput`, `Nav`, `AddKey` and `AddText`, a frame takes any amount of pointer motion and text but only one button press or release, one key, or one wheel tick. Later events wait for the following frames, so the outcome is the same as building a frame after every event. In v0.3.0, a batch such as press, release and typed text was all applied in one frame, which let a button fire when released elsewhere, lost repeated keys, and sent text typed after a Tab to the wrong field. Hosts that build a frame per event, as the README and examples do, or that render continuously, are unaffected. Hosts that batch events should build frames while `HasPendingInput()` is true. Input written directly to the `Input` fields is applied as before.
+- **Several input events before one frame are now applied one step at a time.** Through `ProcessInput`, `Nav`, `AddKey` and `AddText`, a frame takes any amount of pointer motion and text but only one button press or release, one key, or one wheel tick. Later events wait for the following frames, and so does motion after Shift changes mid-drag, so values, clicks and focus come out the same as building a frame after every event. Motion and text within one step are merged: an edit that returns to its starting value within a step (a drag away and back, a character typed and deleted) reports no commit. In v0.3.0, a batch such as press, release and typed text was all applied in one frame, which let a button fire when released elsewhere, lost repeated keys, and sent text typed after a Tab to the wrong field. Hosts that build a frame per event, as the README and examples do, or that render continuously, are unaffected. Hosts that batch events should build frames while `HasPendingInput()` is true. Input written directly to the `Input` fields is applied as before.
 - `IsItemActive` is false on the frame the mouse button is released on a dragged widget; `IsItemDeactivated` is true on that frame instead. In v0.3.0 a slider still reported active on its release frame.
 - `RasterBackend` text is locked to the cell grid: each rune is centered in its own cell (two cells for wide runes) instead of advancing by a fixed 7 pixels, so text columns match `GlyphBackend` and hit-test rectangles at every cell size. Centered and right-aligned text now lands on the same columns as in the glyph backend. At the default 9x18 cell this spaces letters 2 pixels wider than before.
 - `RasterBackend` enlarges the built-in 7x13 font by whole multiples when the cell allows (2x at 18x36 and 20x40), so text is no longer tiny on HiDPI cells. A face set with `WithFontFace` is drawn at its own size.

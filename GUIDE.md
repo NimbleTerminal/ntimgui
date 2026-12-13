@@ -515,9 +515,10 @@ ui.SetPixelMouse(cellW, cellH)
 works, with keys applied before text.
 
 **Several events per frame.** Input that goes through `ProcessInput`, `Nav`, `AddKey`
-or `AddText` is applied as if you had built a frame after every event. A frame takes
-any amount of pointer motion and typed text, but only one button press or release, one
-key, or one wheel tick; whatever arrived after that waits for the following frames. So
+or `AddText` is applied one step at a time. A frame takes any amount of pointer motion
+and typed text, but only one button press or release, one key, or one wheel tick;
+whatever arrived after that waits for the following frames. Shift going down or up in
+the middle of a drag also starts a new frame. So
 a click lands where it happened even if the pointer has since moved, a drag commits the
 value it was released on, and text typed after a Tab goes to the next field, however
 your host batches its events.
@@ -539,6 +540,16 @@ for m.ui.HasPendingInput() {
 `HasPendingInput` is also true after a frame that moved keyboard focus, because the new
 focus is drawn, and an edited field that lost focus reports its commit, on the next
 frame. Running the loop above after every event makes both immediate.
+
+Values, clicks and focus come out the same as if you had built a frame after every
+event. Two things can differ, because motion and text within one step are merged:
+
+- `IsItemEdited` is reported once for the merged step, not once per event.
+- A step that ends where it began is not an edit. Dragging a slider away and releasing
+  it back on its starting value, or typing a character and deleting it again, reports
+  `IsItemDeactivatedAfterEdit` when each event has its own frame, but not when the
+  events are merged before the value is seen to change. The value is the same either
+  way.
 
 **Keyboard.** Tab and Shift+Tab move focus through every widget. Enter or Space
 activates the focused one. Left/Right adjust sliders and selectors, Up/Down move within
