@@ -338,3 +338,65 @@ func TestEmptyClippedAndInvalidCommands(t *testing.T) {
 		}
 	}
 }
+
+// Popups are ordinary commands on a later layer, so the Ebitengine backend
+// must draw them over widgets declared after them, as the other backends do.
+func TestPopupLayerDrawsOverLaterWidgets(t *testing.T) {
+	ui := ntimgui.New(ntimgui.WithScreenSize(30, 10), ntimgui.WithTheme(ntimgui.HUDTheme()))
+	frame := func() []ntimgui.DrawCmd {
+		ui.BeginFrame()
+		if ui.Button("Open") {
+			ui.OpenPopup("menu")
+		}
+		if ui.BeginPopup("menu") {
+			ui.MenuItem("Alpha", "")
+			ui.MenuItem("Beta", "")
+			ui.EndPopup()
+		}
+		ui.ButtonSized("Underneath", 28, 3)
+		ui.EndFrame()
+		return ui.DrawList.Snapshot()
+	}
+	render := func(commands []ntimgui.DrawCmd) (out *image.RGBA) {
+		onGPU(func() {
+			b := New()
+			defer b.Dispose()
+			dst := ebiten.NewImage(30*9, 10*18)
+			defer dst.Deallocate()
+			b.Render(dst, commands, RenderOptions{})
+			out = pixels(dst)
+		})
+		return out
+	}
+	closed := render(frame())
+
+	// Tab to the button, press Enter, and let the popup settle.
+	ui.Input.Keys = append(ui.Input.Keys, ntimgui.KeyTab)
+	frame()
+	ui.Input.Keys = append(ui.Input.Keys, ntimgui.KeyEnter)
+	frame()
+	commands := frame()
+	last := commands[len(commands)-1]
+	if last.Layer != ntimgui.LayerPopup {
+		t.Fatalf("last command is on layer %d, want the popup layer", last.Layer)
+	}
+	open := render(commands)
+
+	// The popup opens under the button at cell row 1 and covers the wide
+	// button there: its dark fill replaces the button's fill and border.
+	tooltip := ntimgui.HUDTheme().Tooltip.BG
+	inside := image.Pt(12*9+4, 3*18+9) // right of the second item's text, inside the popup
+	got := open.RGBAAt(inside.X, inside.Y)
+	if got == closed.RGBAAt(inside.X, inside.Y) {
+		t.Fatalf("pixel %v did not change when the popup opened", inside)
+	}
+	near := func(a, b uint8) bool { return math.Abs(float64(a)-float64(b)) <= 12 }
+	if !near(got.R, tooltip.R) || !near(got.G, tooltip.G) || !near(got.B, tooltip.B) {
+		t.Fatalf("popup interior pixel = %v, want about the popup fill %v", got, tooltip)
+	}
+	// Away from the popup the frame is unchanged.
+	outside := image.Pt(26*9, 3*18+9)
+	if open.RGBAAt(outside.X, outside.Y) != closed.RGBAAt(outside.X, outside.Y) {
+		t.Fatalf("pixel %v outside the popup changed", outside)
+	}
+}
