@@ -726,3 +726,190 @@ func TestCheckboxCommitSurvivesEditsElsewhereInTheSameFrame(t *testing.T) {
 		t.Fatalf("checkbox: on=%v commits=%d, want true and 1", on, commits)
 	}
 }
+
+func TestTextInputAppliesInputThatArrivesWithEnter(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		feed func(ctx *Context)
+		want string
+	}{
+		{"paste then Enter", func(ctx *Context) {
+			ctx.Input.Text = "-new"
+			ctx.Input.Keys = append(ctx.Input.Keys, KeyEnter)
+		}, "old-new"},
+		{"typing then Escape", func(ctx *Context) {
+			ctx.Input.Text = "er"
+			ctx.Input.Keys = append(ctx.Input.Keys, KeyEscape)
+		}, "older"},
+		{"Backspace then Enter", func(ctx *Context) {
+			ctx.Input.Keys = append(ctx.Input.Keys, KeyBackspace, KeyEnter)
+		}, "ol"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := newTextUI("old", 20)
+			commits, changes := 0, 0
+			step := func() {
+				u.build()
+				if u.commit {
+					commits++
+				}
+				if u.changed {
+					changes++
+				}
+			}
+			tc.feed(u.ctx)
+			step()
+			step()
+			step()
+			if u.value != tc.want {
+				t.Fatalf("value = %q, want %q", u.value, tc.want)
+			}
+			if changes != 1 || commits != 1 {
+				t.Fatalf("changes=%d commits=%d, want 1 and 1", changes, commits)
+			}
+			if u.ctx.Focus != 0 || u.ctx.WantCaptureKeyboard() {
+				t.Fatalf("field kept focus after Enter/Escape")
+			}
+		})
+	}
+}
+
+func TestBackToBackSliderDragsAreSeparateInteractions(t *testing.T) {
+	ctx := New(WithScreenSize(40, 4))
+	val := 0.0
+	var activations, deactivations, commits int
+	var settled []float64
+	build := func() {
+		runFrame(ctx, func() {
+			ctx.SliderFloat("##s", &val, 0, 1, "")
+			if ctx.IsItemDeactivatedAfterEdit() {
+				commits++
+				settled = append(settled, val)
+			}
+			if ctx.IsItemActivated() {
+				activations++
+			}
+			if ctx.IsItemDeactivated() {
+				deactivations++
+			}
+		})
+	}
+	build()
+	// Press, release, press, release on consecutive frames.
+	press(ctx, 10, 0)
+	build()
+	release(ctx, 10, 0)
+	build()
+	press(ctx, 30, 0)
+	build()
+	release(ctx, 30, 0)
+	build()
+	build()
+	build()
+	if activations != 2 || deactivations != 2 || commits != 2 {
+		t.Fatalf("activations=%d deactivations=%d commits=%d, want 2 of each", activations, deactivations, commits)
+	}
+	if len(settled) != 2 {
+		t.Fatalf("settled values %v", settled)
+	}
+
+	// A second press that changes nothing still ends the first interaction
+	// with its commit, and reports none of its own.
+	activations, deactivations, commits = 0, 0, 0
+	press(ctx, 5, 0)
+	build()
+	release(ctx, 5, 0)
+	build()
+	press(ctx, 5, 0)
+	build()
+	release(ctx, 5, 0)
+	build()
+	build()
+	if activations != 2 || deactivations != 2 || commits != 1 {
+		t.Fatalf("no-op second press: activations=%d deactivations=%d commits=%d, want 2, 2, 1", activations, deactivations, commits)
+	}
+}
+
+func TestSwitchingMenusNeverDrawsBoth(t *testing.T) {
+	for _, dir := range []string{"File to Edit", "Edit to File"} {
+		t.Run(dir, func(t *testing.T) {
+			u := &menuUI{ctx: New(WithScreenSize(40, 12))}
+			u.build()
+			from, to := u.fileRect, u.editRect
+			gone, shown := []string{"New", "Quit", "Export"}, "Grid"
+			if dir == "Edit to File" {
+				from, to = u.editRect, u.fileRect
+				gone, shown = []string{"Grid"}, "Quit"
+			}
+			click(u.ctx, from.X+1, 0, u.build)
+			u.build()
+			drag(u.ctx, to.X+1, 0)
+			u.build() // the frame in which the switch happens
+			first := renderGlyph(u.ctx)
+			firstPix := string(renderRaster(u.ctx).Pix)
+			if !strings.Contains(first, shown) {
+				t.Fatalf("new menu is not drawn in the switching frame:\n%s", first)
+			}
+			for _, s := range gone {
+				if strings.Contains(first, s) {
+					t.Fatalf("old menu item %q is still drawn in the switching frame:\n%s", s, first)
+				}
+			}
+			u.build()
+			if second := renderGlyph(u.ctx); second != first {
+				t.Fatalf("switching frame differs from the settled frame:\nfirst:\n%s\nsecond:\n%s", first, second)
+			}
+			if string(renderRaster(u.ctx).Pix) != firstPix {
+				t.Fatalf("raster switching frame differs from the settled frame")
+			}
+		})
+	}
+}
+
+// Hovering from one open submenu to a sibling submenu declared later must not
+// leave the first one, or its highlighted row, on screen for a frame.
+func TestSwitchingSubmenusNeverDrawsBoth(t *testing.T) {
+	ctx := New(WithScreenSize(50, 12))
+	var open func()
+	build := func() {
+		runFrame(ctx, func() {
+			if open != nil {
+				open()
+				open = nil
+			}
+			if ctx.BeginPopup("root", WithPopupPos(Pt(0, 0))) {
+				for _, name := range []string{"Alpha", "Bravo"} {
+					if ctx.BeginMenu(name) {
+						ctx.MenuItem(name+"-child", "Ctrl+"+name[:1])
+						ctx.EndMenu()
+					}
+				}
+				ctx.EndPopup()
+			}
+		})
+	}
+	open = func() { ctx.OpenPopup("root") }
+	ctx.Input.SetMousePos(40, 10)
+	ctx.Input.MouseReleased = true
+	build()
+	build()
+	for _, tc := range []struct {
+		row         int
+		shown, gone string
+	}{{1, "Alpha-child", "Bravo-child"}, {2, "Bravo-child", "Alpha-child"}, {1, "Alpha-child", "Bravo-child"}} {
+		drag(ctx, 3, tc.row)
+		build() // the frame in which the hover takes effect
+		first := renderGlyph(ctx)
+		firstPix := string(renderRaster(ctx).Pix)
+		if !strings.Contains(first, tc.shown) || strings.Contains(first, tc.gone) {
+			t.Fatalf("hovering row %d: want %q without %q:\n%s", tc.row, tc.shown, tc.gone, first)
+		}
+		build()
+		if second := renderGlyph(ctx); second != first {
+			t.Fatalf("hover frame differs from the settled frame:\nfirst:\n%s\nsecond:\n%s", first, second)
+		}
+		if string(renderRaster(ctx).Pix) != firstPix {
+			t.Fatalf("raster hover frame differs from the settled frame (row %d)", tc.row)
+		}
+	}
+}

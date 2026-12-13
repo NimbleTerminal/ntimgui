@@ -229,6 +229,9 @@ func (ctx *Context) EndFrame() {
 	// If the mouse button is no longer held down after frame resolution, clear Active.
 	if ctx.Input.MouseReleased || !ctx.Input.MouseDown {
 		ctx.Active = 0
+		// prevEdited now carries the finished interaction's edit; a press on
+		// the same widget next frame starts a new one with a clean slate.
+		ctx.activeEdited = 0
 	}
 
 	ctx.navArrows = false
@@ -293,7 +296,14 @@ func (ctx *Context) IsItemHovered() bool {
 // Active this frame (the mouse button went down on it).
 func (ctx *Context) IsItemActivated() bool {
 	id := ctx.LastWidgetID
-	return id != 0 && ctx.Active == id && ctx.lastFrameActive != id
+	return id != 0 && ctx.Active == id && (ctx.lastFrameActive != id || ctx.pressedAgain(id))
+}
+
+// pressedAgain reports whether widget id, still Active from a drag released
+// last frame, was pressed again this frame. A press edge always starts a new
+// interaction, so the previous one ends here even with no idle frame between.
+func (ctx *Context) pressedAgain(id ID) bool {
+	return ctx.lastFrameActive == id && ctx.Active == id && ctx.Input.MousePressed
 }
 
 // IsItemDeactivated reports whether the most recently declared widget stopped
@@ -301,7 +311,7 @@ func (ctx *Context) IsItemActivated() bool {
 // frame for click widgets, and the frame after release for drag widgets.
 func (ctx *Context) IsItemDeactivated() bool {
 	id := ctx.LastWidgetID
-	return id != 0 && ctx.lastFrameActive == id && ctx.Active != id
+	return id != 0 && ctx.lastFrameActive == id && (ctx.Active != id || ctx.pressedAgain(id))
 }
 
 // IsItemEdited reports whether the most recently declared widget changed its

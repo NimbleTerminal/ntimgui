@@ -49,6 +49,11 @@ type DrawCmd struct {
 	ShowThumb bool
 	Values    []float64
 	Histogram bool
+
+	// rowW is non-zero for a command that belongs to a popup row laid out
+	// rowW cells wide. Rows are widened to the popup's content width once
+	// that is known.
+	rowW int
 }
 
 // DrawList collects ordered rendering primitives for a single frame.
@@ -180,6 +185,55 @@ func (dl *DrawList) settle(l Layer, start, end int, skip [][2]int, dx, dy int, o
 		cmds[i].Clip.X += dx
 		cmds[i].Clip.Y += dy
 		cmds[i].Clip = cmds[i].Clip.Intersect(screen)
+	}
+}
+
+// hide makes commands [start, end) of layer l draw nothing, without moving
+// the commands after them.
+func (dl *DrawList) hide(l Layer, start, end int) {
+	cmds := dl.layers[l]
+	for i := max(0, start); i < min(end, len(cmds)); i++ {
+		cmds[i].Clip = Rect{}
+	}
+}
+
+// markRows marks the commands added to the current layer since index start
+// as belonging to a popup row laid out rowW cells wide.
+func (dl *DrawList) markRows(start, rowW int) {
+	cmds := dl.layers[dl.curLayer]
+	for i := max(0, start); i < len(cmds); i++ {
+		cmds[i].rowW = rowW
+	}
+}
+
+// widenRows widens the row commands in [start, end) of layer l that were laid
+// out narrower than width, leaving the index ranges in skip alone.
+func (dl *DrawList) widenRows(l Layer, start, end int, skip [][2]int, width int) {
+	cmds := dl.layers[l]
+next:
+	for i := max(0, start); i < min(end, len(cmds)); i++ {
+		for _, s := range skip {
+			if i >= s[0] && i < s[1] {
+				continue next
+			}
+		}
+		if w := cmds[i].rowW; w > 0 && w < width {
+			cmds[i].Bounds.W += width - w
+		}
+	}
+}
+
+// restyle gives commands [start, end) of layer l the style of a closed menu
+// title: text takes style, and when dropFill is set the highlight rectangles
+// stop drawing.
+func (dl *DrawList) restyle(l Layer, start, end int, style WidgetStyle, dropFill bool) {
+	cmds := dl.layers[l]
+	for i := max(0, start); i < min(end, len(cmds)); i++ {
+		if dropFill && cmds[i].Kind == CmdRect {
+			cmds[i].Clip = Rect{}
+			continue
+		}
+		cmds[i].Style = style
 	}
 }
 

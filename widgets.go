@@ -581,11 +581,9 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 
 	changed := false
 	if ctx.Focus == id {
-		if ctx.Input.KeyPressed(KeyEnter) || ctx.Input.KeyPressed(KeyEscape) {
-			ctx.escapeUsed = true
-			ctx.Focus = 0
-			ctx.editingText = false
-		} else {
+		// Edits that arrive in the same frame as Enter or Escape (a paste
+		// followed at once by Enter) are applied before editing ends.
+		{
 			ctx.editingText = true
 			before := len(runes)
 			for _, k := range ctx.Input.Keys {
@@ -633,6 +631,11 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 				cur += len(ins)
 				changed = true
 			}
+		}
+		if ctx.Input.KeyPressed(KeyEnter) || ctx.Input.KeyPressed(KeyEscape) {
+			ctx.escapeUsed = true
+			ctx.Focus = 0
+			ctx.editingText = false
 		}
 	}
 

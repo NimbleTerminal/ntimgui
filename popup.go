@@ -20,6 +20,14 @@ type popupState struct {
 	returnFocus ID   // focus to restore when the popup closes
 	openedFrame uint64
 	seenFrame   uint64
+	titleFrame  uint64 // frame in which a menu title was last drawn as open
+	titleLayer  Layer  // that title's draw commands
+	titleStart  int
+	titleEnd    int
+	titleInBar  bool
+	drawnFrame  uint64 // frame in which EndPopup last ran
+	cmdStart    int    // its command range in LayerPopup that frame
+	cmdEnd      int
 }
 
 // popupFrame is a popup between its Begin and End calls.
@@ -140,6 +148,23 @@ func (ctx *Context) openPopupAt(id ID, anchor Point, owner Rect, minW int, menu 
 		}
 		// Replacing a sibling (switching menus) keeps the original opener.
 		returnFocus = cur.returnFocus
+		// The sibling may already have been drawn this frame, if it was
+		// declared before the menu that replaces it. Take it back out, so
+		// the two are never on screen together.
+		for i := level; i < len(ctx.openPopups); i++ {
+			p := &ctx.openPopups[i]
+			if p.drawnFrame == ctx.frame {
+				ctx.DrawList.hide(LayerPopup, p.cmdStart, p.cmdEnd)
+			}
+			if p.titleFrame == ctx.frame {
+				// Its title was drawn highlighted as open; draw it closed.
+				if p.titleInBar {
+					ctx.DrawList.restyle(p.titleLayer, p.titleStart, p.titleEnd, ctx.Theme.PanelTitle, false)
+				} else {
+					ctx.DrawList.restyle(p.titleLayer, p.titleStart, p.titleEnd, ctx.Theme.Text, true)
+				}
+			}
+		}
 		ctx.openPopups = ctx.openPopups[:level]
 	}
 	byMouse := ctx.Input.MousePressed || ctx.Input.MouseReleased || ctx.Input.MouseDown
@@ -404,10 +429,17 @@ func (ctx *Context) EndPopup() {
 	ctx.DrawList.settle(LayerPopup, pf.boxIdx, end, pf.skip, final.X-pf.pos.X, final.Y-pf.pos.Y, popupClip, ctx.Bounds())
 	rect := Rect{X: final.X, Y: final.Y, W: w, H: h}
 	ctx.DrawList.patchBounds(LayerPopup, pf.boxIdx, rect)
+	// Rows were laid out to the width known when the popup began. If the
+	// content turned out wider (the first frame), widen them to match, so
+	// highlights and right-aligned shortcuts are in place from the start.
+	if contentW > pf.bounds.W {
+		ctx.DrawList.widenRows(LayerPopup, pf.boxIdx, end, pf.skip, contentW)
+	}
 
 	if pf.level < len(ctx.openPopups) {
 		st := &ctx.openPopups[pf.level]
 		st.rect, st.hasRect = rect, true
+		st.drawnFrame, st.cmdStart, st.cmdEnd = ctx.frame, pf.boxIdx, end
 		if pf.fixedW <= 0 {
 			st.contentW = contentW
 		}
@@ -537,6 +569,7 @@ func (ctx *Context) menuItem(label, shortcut string, checked *bool) bool {
 			text = ctx.cat(id, slotText, "  ", display, "")
 		}
 	}
+	rowStart := ctx.DrawList.layerLen(ctx.DrawList.Layer())
 	style, fill := ctx.rowStyle(id, false)
 	if fill {
 		ctx.DrawList.AddRect(bounds, style)
@@ -550,6 +583,7 @@ func (ctx *Context) menuItem(label, shortcut string, checked *bool) bool {
 		}
 		ctx.DrawList.AddText(inner, shortcut, AlignRight, hint)
 	}
+	ctx.DrawList.markRows(rowStart, bounds.W)
 	return clicked
 }
 
@@ -593,7 +627,9 @@ func (ctx *Context) BeginMenu(label string) bool {
 	open := level < len(ctx.openPopups) && ctx.openPopups[level].id == popupID && !ctx.openPopups[level].closing
 
 	var bounds Rect
-	if ctx.inMenuBar && level == 0 {
+	var titleStart, titleEnd int // the title's draw commands
+	inBar := ctx.inMenuBar && level == 0
+	if inBar {
 		bounds = ctx.AllocateRect(displayWidth(display)+2, 1)
 		clicked := ctx.rowBehavior(id, bounds)
 		if ctx.Focus == id && ctx.Input.KeyPressed(KeyDown) {
@@ -609,15 +645,19 @@ func (ctx *Context) BeginMenu(label string) bool {
 			open = true
 		case ctx.hovering(id) && !open && len(ctx.openPopups) > 0 && ctx.openPopups[0].menu:
 			// Another menu is open: moving along the bar switches menus.
+			// Opened by hovering, so keyboard focus stays where it was.
 			ctx.openPopupAt(popupID, anchor, ctx.menuBarRect, 0, true)
+			ctx.openPopups[level].focusFirst = false
 			open = true
 		}
 		style := ctx.Theme.PanelTitle
 		if s, fill := ctx.rowStyle(id, open); fill {
 			style = s
 		}
+		titleStart = ctx.DrawList.layerLen(ctx.DrawList.Layer())
 		ctx.DrawList.AddRect(bounds, style)
 		ctx.DrawList.AddText(bounds, display, AlignCenter, style)
+		titleEnd = ctx.DrawList.layerLen(ctx.DrawList.Layer())
 	} else {
 		natural := displayWidth(display) + 4
 		bounds = ctx.AllocateRect(max(natural, ctx.AvailableWidth()), 1)
@@ -634,6 +674,7 @@ func (ctx *Context) BeginMenu(label string) bool {
 			}
 			open = true
 		}
+		rowStart := ctx.DrawList.layerLen(ctx.DrawList.Layer())
 		style, fill := ctx.rowStyle(id, open)
 		if fill {
 			ctx.DrawList.AddRect(bounds, style)
@@ -641,6 +682,8 @@ func (ctx *Context) BeginMenu(label string) bool {
 		inner := bounds.Inset(1, 0)
 		ctx.DrawList.AddText(inner, display, AlignLeft, style)
 		ctx.DrawList.AddText(inner, "▸", AlignRight, style)
+		ctx.DrawList.markRows(rowStart, bounds.W)
+		titleStart, titleEnd = rowStart, ctx.DrawList.layerLen(ctx.DrawList.Layer())
 	}
 
 	if !open || !ctx.beginPopup(popupID, PopupConfig{}, false) {
@@ -648,6 +691,11 @@ func (ctx *Context) BeginMenu(label string) bool {
 	}
 	pf := &ctx.popupStack[len(ctx.popupStack)-1]
 	pf.ownerID, pf.ownerRect = id, bounds
+	// Remember how the title was drawn as open, in case a sibling declared
+	// later replaces this menu in the same frame.
+	st := &ctx.openPopups[level]
+	st.titleLayer, st.titleStart, st.titleEnd, st.titleInBar = pf.prevLayer, titleStart, titleEnd, inBar
+	st.titleFrame = ctx.frame
 	return true
 }
 
