@@ -496,6 +496,7 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 	changed := false
 	if ctx.Focus == id {
 		if ctx.Input.KeyPressed(KeyEnter) || ctx.Input.KeyPressed(KeyEscape) {
+			ctx.escapeUsed = true
 			ctx.Focus = 0
 			ctx.editingText = false
 		} else {

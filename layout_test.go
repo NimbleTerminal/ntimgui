@@ -181,3 +181,18 @@ func TestTallWidgetLayoutRendersOnBothBackends(t *testing.T) {
 		}
 	}
 }
+
+func TestSetCursorPosAppliesColumnToNextWidget(t *testing.T) {
+	ctx := New(WithScreenSize(80, 24))
+	ctx.BeginFrame()
+	ctx.SetCursorPos(Pt(22, 6))
+	a := ctx.AllocateRect(4, 1)
+	b := ctx.AllocateRect(4, 1)
+	ctx.EndFrame()
+	if a.X != 22 || a.Y != 6 {
+		t.Fatalf("widget after SetCursorPos at %+v, want (22,6)", a)
+	}
+	if b.X != 0 || b.Y != 7 {
+		t.Fatalf("next widget at %+v, want column 0 of row 7", b)
+	}
+}

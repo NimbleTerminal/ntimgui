@@ -78,7 +78,8 @@ func (ctx *Context) AllocateRect(width, height int) Rect {
 		x = l.Cursor.X
 		y = l.Cursor.Y
 	} else {
-		x = l.Bounds.X + l.Indent
+		// Cursor.X is the indented left edge, unless SetCursorPos moved it.
+		x = l.Cursor.X
 		y = l.Cursor.Y
 	}
 

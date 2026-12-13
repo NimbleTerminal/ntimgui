@@ -10,15 +10,22 @@
 - `BeginChild` / `EndChild` scrollable child regions, with `WithChildBorder` and `WithChildSpacing`.
 - Scrollable panels and child regions show a one-cell scrollbar when their content overflows. They scroll with the mouse wheel, `PageUp`/`PageDown` (new `KeyPageUp` and `KeyPageDown` key codes), by dragging the scrollbar, and automatically to keep a widget focused with Tab in view.
 
+- A popup layer: `OpenPopup`, `BeginPopup`, `BeginPopupModal`, `EndPopup`, `CloseCurrentPopup`, `CloseAllPopups`, and `IsPopupOpen`, with `WithPopupPos`, `WithPopupSize`, and `WithPopupTitle`. Popups draw on the new `LayerPopup`, above panels and below tooltips, whatever the declaration order. They size to their content, stay on screen, and close on Escape or a click outside. Widgets beneath a popup do not react to the mouse while the cursor is over it. A modal blocks all mouse and keyboard input beneath it.
+- Menus: `BeginMainMenuBar` / `EndMainMenuBar`, `BeginMenu` / `EndMenu` (including submenus), `MenuItem`, and `MenuItemChecked`.
+- `Dropdown`, a selector that opens its item list in a popup over the widgets below. `Combo` is unchanged and still cycles in place.
+- `WantCaptureKeyboard` reports true while a popup is open, and `WantCaptureMouse` reports true while a modal is open and for the click that dismisses a popup.
+- Inside a popup, Up and Down move keyboard focus between its widgets.
+
 ### Changed
 
+- `LayerOverlay` moved from value 2 to 3 to make room for `LayerPopup`. Code that uses the named constants is unaffected.
 - Panel scroll offsets are clamped in the frame they change, so a panel can no longer be scrolled past its content for a frame.
 - The mouse wheel goes to the innermost region that can scroll. A `ListBox` with more items than rows takes the wheel, so its enclosing panel no longer scrolls with it. A panel whose content fits ignores the wheel.
 
 ### Fixed
 
 - A multi-row widget such as `ListBox` no longer leaks its row height into the vertical advance of the widgets after it. Mixed-height `SameLine` rows still advance by the tallest widget in the row.
-- `SetCursorPos` resets the pending row height.
+- `SetCursorPos` resets the pending row height, and its X coordinate now applies to the next widget in a vertical layout instead of being ignored.
 - A `SameLine` call with no preceding widget is dropped instead of being applied to a later pair of widgets.
 
 ### Dependencies

@@ -100,7 +100,8 @@ func (ctx *Context) BeginPanel(title string, bounds Rect, opts ...PanelOption) b
 	collapseRect := Rect{X: panelRect.X + 1, Y: panelRect.Y, W: 3, H: 1}
 
 	// Handle collapse toggle click on the left side of the title bar.
-	if cfg.Collapsible && collapseRect.Contains(ctx.Input.MouseX, ctx.Input.MouseY) {
+	titleFree := !ctx.mouseBlocked()
+	if titleFree && cfg.Collapsible && collapseRect.Contains(ctx.Input.MouseX, ctx.Input.MouseY) {
 		if ctx.Active == 0 || ctx.Active == openID {
 			ctx.Hot = openID
 			if ctx.Input.MousePressed {
@@ -112,7 +113,7 @@ func (ctx *Context) BeginPanel(title string, bounds Rect, opts ...PanelOption) b
 			ctx.Storage.SetBool(openID, open)
 			ctx.Active = 0
 		}
-	} else if cfg.Draggable && titleBarRect.Contains(ctx.Input.MouseX, ctx.Input.MouseY) {
+	} else if titleFree && cfg.Draggable && titleBarRect.Contains(ctx.Input.MouseX, ctx.Input.MouseY) {
 		if ctx.Active == 0 || ctx.Active == dragID {
 			ctx.Hot = dragID
 			if ctx.Input.MousePressed {

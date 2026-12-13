@@ -10,6 +10,9 @@ type Layer uint8
 const (
 	LayerBackground Layer = iota
 	LayerWindow
+	// LayerPopup holds popups, modals, menus and dropdown lists.
+	LayerPopup
+	// LayerOverlay holds tooltips, above everything else.
 	LayerOverlay
 	layerCount
 )
@@ -128,6 +131,50 @@ func (dl *DrawList) appendCmd(cmd DrawCmd) {
 		return
 	}
 	dl.layers[dl.curLayer] = append(dl.layers[dl.curLayer], cmd)
+}
+
+// reserve appends cmd without culling it, and returns its index in the current
+// layer so that its bounds can be patched once they are known.
+func (dl *DrawList) reserve(cmd DrawCmd) int {
+	cmd.Layer = dl.curLayer
+	cmd.Clip = dl.CurrentClip()
+	dl.layers[dl.curLayer] = append(dl.layers[dl.curLayer], cmd)
+	return len(dl.layers[dl.curLayer]) - 1
+}
+
+func (dl *DrawList) layerLen(l Layer) int {
+	return len(dl.layers[l])
+}
+
+func (dl *DrawList) patchBounds(l Layer, idx int, bounds Rect) {
+	if idx >= 0 && idx < len(dl.layers[l]) {
+		dl.layers[l][idx].Bounds = bounds
+	}
+}
+
+// shift moves commands [start, end) of layer l by (dx, dy), leaving the index
+// ranges in skip alone. Clip rectangles other than screen move with them.
+func (dl *DrawList) shift(l Layer, start, end int, skip [][2]int, dx, dy int, screen Rect) {
+	cmds := dl.layers[l]
+	for i := max(0, start); i < min(end, len(cmds)); i++ {
+		skipped := false
+		for _, s := range skip {
+			if i >= s[0] && i < s[1] {
+				skipped = true
+				break
+			}
+		}
+		if skipped {
+			continue
+		}
+		cmds[i].Bounds.X += dx
+		cmds[i].Bounds.Y += dy
+		if cmds[i].Clip != screen {
+			cmds[i].Clip.X += dx
+			cmds[i].Clip.Y += dy
+			cmds[i].Clip = cmds[i].Clip.Intersect(screen)
+		}
+	}
 }
 
 // AddRect emits a filled rectangle primitive.

@@ -56,9 +56,20 @@ type Context struct {
 	commitThisFrame ID   // widget forcing IsItemDeactivatedAfterEdit this frame
 	staticHovered   bool // mouse is over the last non-interactive widget
 
+	// Popups.
+	frame          uint64
+	openPopups     []popupState
+	popupStack     []popupFrame
+	popupDismissed bool // a press outside dismissed the popups this frame
+	escapeUsed     bool // a widget consumed this frame's Escape
+	grabFocus      bool // the next focusable widget takes keyboard focus
+	inMenuBar      bool
+	menuBarRect    Rect
+
 	// Scrolling.
 	wheelUsed   bool // a scroll region or list consumed this frame's wheel
 	pageKeyUsed bool // a scroll region consumed this frame's PageUp/PageDown
+	upDownUsed  bool // a widget consumed this frame's Up/Down
 	focusIndex  int  // index in focusOrder of the focused widget, or -1
 	focusRect   Rect // rectangle of the focused widget this frame
 	revealFocus bool // focus moved by keyboard last frame; scroll it into view
@@ -105,6 +116,11 @@ func (ctx *Context) ScreenSize() (width, height int) {
 // BeginFrame resets per-frame layout, DrawList, and Hot state before widget declarations.
 func (ctx *Context) BeginFrame() {
 	ctx.inFrame = true
+	ctx.frame++
+	ctx.escapeUsed = false
+	ctx.grabFocus = false
+	ctx.inMenuBar = false
+	ctx.beginFramePopups()
 	ctx.Hot = 0
 	ctx.LastWidgetID = 0
 	ctx.LastWidgetRect = Rect{}
@@ -114,6 +130,7 @@ func (ctx *Context) BeginFrame() {
 	ctx.staticHovered = false
 	ctx.wheelUsed = false
 	ctx.pageKeyUsed = false
+	ctx.upDownUsed = false
 	ctx.focusIndex = -1
 	ctx.focusRect = Rect{}
 	ctx.revealFocus = ctx.focusByKey
@@ -147,6 +164,9 @@ func (ctx *Context) EndFrame() {
 	}
 
 	// Handle Tab / Shift+Tab focus cycling across focusable widgets declared this frame.
+	if ctx.inMenuBar {
+		ctx.EndMainMenuBar()
+	}
 	if len(ctx.focusOrder) > 0 {
 		before := ctx.Focus
 		defer func() { ctx.focusByKey = ctx.focusByKey || ctx.Focus != before && ctx.Focus != 0 }()
@@ -164,12 +184,21 @@ func (ctx *Context) EndFrame() {
 			} else {
 				ctx.Focus = ctx.focusOrder[idx-1]
 			}
+		} else if ctx.arrowsMoveFocus() && !ctx.upDownUsed {
+			// Up/Down that no widget used walk the focus order without wrapping.
+			idx := slices.Index(ctx.focusOrder, ctx.Focus)
+			if ctx.Input.KeyPressed(KeyDown) {
+				ctx.Focus = ctx.focusOrder[min(idx+1, len(ctx.focusOrder)-1)]
+			} else if ctx.Input.KeyPressed(KeyUp) {
+				ctx.Focus = ctx.focusOrder[max(idx-1, 0)]
+			}
 		}
 	}
 	if ctx.Input.KeyPressed(KeyEscape) || (ctx.Input.MousePressed && ctx.Hot == 0) {
 		ctx.Focus = 0
 		ctx.editingText = false
 	}
+	ctx.endFramePopups()
 
 	// A deactivation is observable for one frame; then forget its edit flag.
 	if prev := ctx.lastFrameActive; prev != 0 && ctx.Active != prev && ctx.activeEdited == prev {
@@ -294,8 +323,13 @@ func (ctx *Context) IsItemFocused() bool {
 // hovering over a widget or panel. Host applications (such as nt3d viewports)
 // can check this to avoid orbiting or picking when clicking on a UI overlay.
 func (ctx *Context) WantCaptureMouse() bool {
-	if ctx.Hot != 0 || ctx.Active != 0 {
+	if ctx.Hot != 0 || ctx.Active != 0 || ctx.popupDismissed {
 		return true
+	}
+	for i := range ctx.openPopups {
+		if ctx.openPopups[i].modal {
+			return true
+		}
 	}
 	mx, my := ctx.Input.MouseX, ctx.Input.MouseY
 	for _, r := range ctx.hitRegions {
@@ -306,11 +340,17 @@ func (ctx *Context) WantCaptureMouse() bool {
 	return false
 }
 
-// WantCaptureKeyboard reports whether a text input widget is actively editing text.
-// Non-text widgets only use navigation keys (Tab, Space/Enter, Arrows) and do not
-// block single-letter application shortcuts (like 'q' or 'g').
+// WantCaptureKeyboard reports whether a text input widget is actively editing
+// text, or a popup, modal or menu is open. Other widgets only use navigation
+// keys (Tab, Space/Enter, Arrows) and do not block single-letter application
+// shortcuts (like 'q' or 'g').
 func (ctx *Context) WantCaptureKeyboard() bool {
-	return ctx.editingText
+	return ctx.editingText || len(ctx.openPopups) > 0
+}
+
+// arrowsMoveFocus reports whether unused Up/Down keys move keyboard focus.
+func (ctx *Context) arrowsMoveFocus() bool {
+	return len(ctx.openPopups) > 0
 }
 
 // markEdited records that the widget id changed its value this frame.
@@ -322,6 +362,17 @@ func (ctx *Context) markEdited(id ID) {
 }
 
 func (ctx *Context) registerFocusable(id ID) {
+	if ctx.keyboardBlocked() {
+		// A popup above this widget owns the keyboard.
+		if id == ctx.Focus {
+			ctx.Focus = 0
+		}
+		return
+	}
+	if ctx.grabFocus {
+		ctx.grabFocus = false
+		ctx.Focus = id
+	}
 	if id == ctx.Focus {
 		ctx.focusIndex = len(ctx.focusOrder)
 	}
@@ -329,6 +380,9 @@ func (ctx *Context) registerFocusable(id ID) {
 }
 
 func (ctx *Context) isMouseInRect(bounds Rect) bool {
+	if ctx.mouseBlocked() {
+		return false
+	}
 	clipped := bounds.Intersect(ctx.DrawList.CurrentClip())
 	return clipped.Contains(ctx.Input.MouseX, ctx.Input.MouseY)
 }

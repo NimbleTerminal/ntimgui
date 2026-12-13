@@ -189,6 +189,7 @@ func (ctx *Context) ListBox(label string, selected *int, items []string, heightR
 	if ctx.Focus == id && len(items) > 0 {
 		if ctx.Input.KeyPressed(KeyUp) && cur > 0 {
 			cur--
+			ctx.upDownUsed = true
 			if selected != nil {
 				*selected = cur
 			}
@@ -202,6 +203,7 @@ func (ctx *Context) ListBox(label string, selected *int, items []string, heightR
 		}
 		if ctx.Input.KeyPressed(KeyDown) && cur+1 < len(items) {
 			cur++
+			ctx.upDownUsed = true
 			if selected != nil {
 				*selected = cur
 			}
