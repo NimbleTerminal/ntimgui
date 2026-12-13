@@ -145,11 +145,14 @@ func TestSliderLifecycleQueries(t *testing.T) {
 	if got := step(); got != (lifecycle{active: true}) {
 		t.Fatalf("held frame = %+v", got)
 	}
+	// The release frame carries the one settle notification.
 	release(ctx, 20, 1)
-	step()
 	deactivations, commits := 0, 0
-	for range 3 {
+	for i := range 4 {
 		got := step()
+		if (got.deactivated || got.afterEdit) && i != 0 {
+			t.Fatalf("frame %d after release reported %+v; the release frame should", i, got)
+		}
 		if got.deactivated {
 			deactivations++
 		}
@@ -160,7 +163,7 @@ func TestSliderLifecycleQueries(t *testing.T) {
 			t.Fatalf("slider still active after release: %+v", got)
 		}
 	}
-	// Exactly one settle notification, whichever frame carries it.
+	// Exactly one settle notification.
 	if deactivations != 1 || commits != 1 {
 		t.Fatalf("after release: %d deactivations and %d commits, want exactly 1 of each", deactivations, commits)
 	}

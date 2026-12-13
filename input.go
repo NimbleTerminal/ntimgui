@@ -66,6 +66,44 @@ type InputState struct {
 
 	// OffsetX and OffsetY subtract a host viewport origin from incoming mouse coordinates.
 	OffsetX, OffsetY int
+
+	// events records keys and text in arrival order when they are added with
+	// AddKey and AddText. Keys and Text alone cannot say whether a Backspace
+	// came before or after a paste in the same frame.
+	events            []inputEvent
+	evKeys, evTextLen int
+}
+
+type inputEvent struct {
+	key  KeyCode
+	text string
+}
+
+// AddKey records a key press for the next frame, after any input already
+// added. ProcessInput and Nav use it; hosts that feed input themselves should
+// too, so that keys and text arriving in one frame are applied in order.
+func (in *InputState) AddKey(k KeyCode) {
+	in.Keys = append(in.Keys, k)
+	in.events = append(in.events, inputEvent{key: k})
+	in.evKeys++
+}
+
+// AddText records typed or pasted text for the next frame, after any input
+// already added.
+func (in *InputState) AddText(s string) {
+	if s == "" {
+		return
+	}
+	in.Text += s
+	in.events = append(in.events, inputEvent{text: s})
+	in.evTextLen += len(s)
+}
+
+// ordered returns this frame's keys and text in arrival order. It reports
+// false when Keys or Text were also written directly, in which case the
+// order is unknown and callers fall back to keys first, then text.
+func (in *InputState) ordered() ([]inputEvent, bool) {
+	return in.events, in.evKeys == len(in.Keys) && in.evTextLen == len(in.Text)
 }
 
 // ResetFrame clears one-shot per-frame edge transitions while preserving
@@ -77,6 +115,8 @@ func (in *InputState) ResetFrame() {
 	in.WheelY = 0
 	in.Keys = in.Keys[:0]
 	in.Text = ""
+	in.events = in.events[:0]
+	in.evKeys, in.evTextLen = 0, 0
 }
 
 // KeyPressed reports whether k was pressed during the current frame.
@@ -185,7 +225,7 @@ func (ctx *Context) Nav(action NavAction) {
 	default:
 		return
 	}
-	ctx.Input.Keys = append(ctx.Input.Keys, k)
+	ctx.Input.AddKey(k)
 }
 
 // SetArrowKeyNavigation controls whether Up and Down arrow keys that the
@@ -248,7 +288,7 @@ func (ctx *Context) ProcessInput(msg tea.Msg) bool {
 		return true
 
 	case tea.PasteMsg:
-		ctx.Input.Text += m.Content
+		ctx.Input.AddText(m.Content)
 		return true
 
 	case tea.KeyPressMsg:
@@ -256,61 +296,61 @@ func (ctx *Context) ProcessInput(msg tea.Msg) bool {
 			// Readline-style editing keys for TextInput.
 			switch m.Code {
 			case 'a':
-				ctx.Input.Keys = append(ctx.Input.Keys, KeyHome)
+				ctx.Input.AddKey(KeyHome)
 				return true
 			case 'e':
-				ctx.Input.Keys = append(ctx.Input.Keys, KeyEnd)
+				ctx.Input.AddKey(KeyEnd)
 				return true
 			case 'k':
-				ctx.Input.Keys = append(ctx.Input.Keys, KeyKillToEnd)
+				ctx.Input.AddKey(KeyKillToEnd)
 				return true
 			case 'u':
-				ctx.Input.Keys = append(ctx.Input.Keys, KeyKillToStart)
+				ctx.Input.AddKey(KeyKillToStart)
 				return true
 			case 'w':
-				ctx.Input.Keys = append(ctx.Input.Keys, KeyKillWord)
+				ctx.Input.AddKey(KeyKillWord)
 				return true
 			}
 		}
 		switch m.Code {
 		case tea.KeyTab:
 			if m.Mod&tea.ModShift != 0 {
-				ctx.Input.Keys = append(ctx.Input.Keys, KeyShiftTab)
+				ctx.Input.AddKey(KeyShiftTab)
 			} else {
-				ctx.Input.Keys = append(ctx.Input.Keys, KeyTab)
+				ctx.Input.AddKey(KeyTab)
 			}
 		case tea.KeyEnter:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeyEnter)
+			ctx.Input.AddKey(KeyEnter)
 		case tea.KeySpace:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeySpace)
-			ctx.Input.Text += " "
+			ctx.Input.AddKey(KeySpace)
+			ctx.Input.AddText(" ")
 		case tea.KeyEscape:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeyEscape)
+			ctx.Input.AddKey(KeyEscape)
 		case tea.KeyUp:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeyUp)
+			ctx.Input.AddKey(KeyUp)
 		case tea.KeyDown:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeyDown)
+			ctx.Input.AddKey(KeyDown)
 		case tea.KeyLeft:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeyLeft)
+			ctx.Input.AddKey(KeyLeft)
 		case tea.KeyRight:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeyRight)
+			ctx.Input.AddKey(KeyRight)
 		case tea.KeyHome:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeyHome)
+			ctx.Input.AddKey(KeyHome)
 		case tea.KeyEnd:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeyEnd)
+			ctx.Input.AddKey(KeyEnd)
 		case tea.KeyBackspace:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeyBackspace)
+			ctx.Input.AddKey(KeyBackspace)
 		case tea.KeyDelete:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeyDelete)
+			ctx.Input.AddKey(KeyDelete)
 		case tea.KeyPgUp:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeyPageUp)
+			ctx.Input.AddKey(KeyPageUp)
 		case tea.KeyPgDown:
-			ctx.Input.Keys = append(ctx.Input.Keys, KeyPageDown)
+			ctx.Input.AddKey(KeyPageDown)
 		default:
 			if m.Text != "" {
-				ctx.Input.Text += m.Text
+				ctx.Input.AddText(m.Text)
 			} else if m.Code >= 32 && m.Code != 127 && m.Mod == 0 {
-				ctx.Input.Text += string(m.Code)
+				ctx.Input.AddText(string(m.Code))
 			}
 		}
 		return true

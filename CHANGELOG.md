@@ -24,8 +24,11 @@
 
 - `RasterBackend` draws common TUI symbols procedurally at any cell size instead of the font's missing-glyph box: `◆ ◇ ◐ ◑ ◌ … ✓ ✕ ▲ ▼ ▴ ▾ ▸ ◂ ● ○ °`, block elements (`█ ▀ ▄ ▌ ▐ ░ ▒ ▓` and the eighth blocks), and light, heavy, rounded and double box-drawing characters. Heavy and double lines are both drawn as thick lines.
 
+- `InputState.AddKey` and `InputState.AddText` record keys and text in arrival order. `ProcessInput` and `Nav` use them, so a `TextInput` applies a paste, a Backspace and an Enter that arrive in one frame in that order, and ignores anything after the Enter. Hosts that write `Input.Keys` and `Input.Text` directly keep working, with keys applied before text.
+
 ### Changed
 
+- `IsItemActive` is false on the frame the mouse button is released on a dragged widget; `IsItemDeactivated` is true on that frame instead. In v0.3.0 a slider still reported active on its release frame.
 - `RasterBackend` text is locked to the cell grid: each rune is centered in its own cell (two cells for wide runes) instead of advancing by a fixed 7 pixels, so text columns match `GlyphBackend` and hit-test rectangles at every cell size. Centered and right-aligned text now lands on the same columns as in the glyph backend. At the default 9x18 cell this spaces letters 2 pixels wider than before.
 - `RasterBackend` enlarges the built-in 7x13 font by whole multiples when the cell allows (2x at 18x36 and 20x40), so text is no longer tiny on HiDPI cells. A face set with `WithFontFace` is drawn at its own size.
 - The selected tab of a `TabBar` shows keyboard focus as `▸[Tab]`; before, focus on the selected tab was invisible.

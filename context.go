@@ -217,22 +217,18 @@ func (ctx *Context) EndFrame() {
 	}
 	ctx.endFramePopups()
 
-	// Remember which widget was Active and whether it was edited, so that it
-	// can report its deactivation next frame whatever other widgets do then.
+	// A released widget reported its deactivation during this frame, while
+	// it was still Active. Anything left Active carries into the next frame.
 	if ctx.activeEdited != ctx.Active {
+		ctx.activeEdited = 0
+	}
+	if ctx.activeEnds() {
+		ctx.Active = 0
 		ctx.activeEdited = 0
 	}
 	ctx.lastFrameActive = ctx.Active
 	ctx.prevEdited = ctx.Active != 0 && ctx.activeEdited == ctx.Active
 	ctx.prevMouseX, ctx.prevMouseY = ctx.Input.MouseX, ctx.Input.MouseY
-
-	// If the mouse button is no longer held down after frame resolution, clear Active.
-	if ctx.Input.MouseReleased || !ctx.Input.MouseDown {
-		ctx.Active = 0
-		// prevEdited now carries the finished interaction's edit; a press on
-		// the same widget next frame starts a new one with a clean slate.
-		ctx.activeEdited = 0
-	}
 
 	ctx.navArrows = false
 	ctx.Input.ResetFrame()
@@ -296,22 +292,31 @@ func (ctx *Context) IsItemHovered() bool {
 // Active this frame (the mouse button went down on it).
 func (ctx *Context) IsItemActivated() bool {
 	id := ctx.LastWidgetID
-	return id != 0 && ctx.Active == id && (ctx.lastFrameActive != id || ctx.pressedAgain(id))
-}
-
-// pressedAgain reports whether widget id, still Active from a drag released
-// last frame, was pressed again this frame. A press edge always starts a new
-// interaction, so the previous one ends here even with no idle frame between.
-func (ctx *Context) pressedAgain(id ID) bool {
-	return ctx.lastFrameActive == id && ctx.Active == id && ctx.Input.MousePressed
+	return id != 0 && ctx.Active == id && ctx.lastFrameActive != id
 }
 
 // IsItemDeactivated reports whether the most recently declared widget stopped
-// being Active. It is true for exactly one frame per activation: the release
-// frame for click widgets, and the frame after release for drag widgets.
+// being Active. It is true for exactly one frame per interaction: the frame
+// in which the mouse button is released, so the widget's value can be read
+// before anything else changes it. (A drag ended by a popup opening is
+// reported on the following frame.)
 func (ctx *Context) IsItemDeactivated() bool {
 	id := ctx.LastWidgetID
-	return id != 0 && ctx.lastFrameActive == id && (ctx.Active != id || ctx.pressedAgain(id))
+	if id == 0 {
+		return false
+	}
+	if ctx.Active == id {
+		// Still marked Active, but the button is up: EndFrame will clear it.
+		return ctx.activeEnds()
+	}
+	// A click widget clears Active itself on release; a cancelled drag was
+	// cleared before this frame began.
+	return ctx.lastFrameActive == id
+}
+
+// activeEnds reports whether EndFrame will clear Active this frame.
+func (ctx *Context) activeEnds() bool {
+	return ctx.Input.MouseReleased || !ctx.Input.MouseDown
 }
 
 // IsItemEdited reports whether the most recently declared widget changed its
@@ -334,15 +339,20 @@ func (ctx *Context) IsItemDeactivatedAfterEdit() bool {
 		return true
 	}
 	if ctx.IsItemDeactivated() {
+		if ctx.Active == id {
+			return ctx.activeEdited == id
+		}
 		return ctx.prevEdited
 	}
 	// An edit made without a mouse activation (keyboard) is complete at once.
 	return ctx.editedThisFrame == id && ctx.Active != id && ctx.noAutoCommit != id
 }
 
-// IsItemActive reports whether the most recently declared widget is Active.
+// IsItemActive reports whether the most recently declared widget is Active:
+// the mouse button is held on it. It is false on the frame the button is
+// released, when IsItemDeactivated reports true instead.
 func (ctx *Context) IsItemActive() bool {
-	return ctx.LastWidgetID != 0 && ctx.Active == ctx.LastWidgetID
+	return ctx.LastWidgetID != 0 && ctx.Active == ctx.LastWidgetID && !ctx.activeEnds()
 }
 
 // IsItemFocused reports whether the most recently declared widget has keyboard focus.

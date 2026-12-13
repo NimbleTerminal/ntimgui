@@ -581,58 +581,91 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 
 	changed := false
 	if ctx.Focus == id {
-		// Edits that arrive in the same frame as Enter or Escape (a paste
-		// followed at once by Enter) are applied before editing ends.
-		{
-			ctx.editingText = true
-			before := len(runes)
-			for _, k := range ctx.Input.Keys {
-				switch k {
-				case KeyLeft:
-					cur = max(0, cur-1)
-				case KeyRight:
-					cur = min(len(runes), cur+1)
-				case KeyHome:
-					cur = 0
-				case KeyEnd:
-					cur = len(runes)
-				case KeyBackspace:
-					if cur > 0 {
-						runes = append(runes[:cur-1], runes[cur:]...)
-						cur--
-					}
-				case KeyDelete:
-					if cur < len(runes) {
-						runes = append(runes[:cur], runes[cur+1:]...)
-					}
-				case KeyKillToEnd:
-					runes = runes[:cur]
-				case KeyKillToStart:
-					runes = runes[cur:]
-					cur = 0
-				case KeyKillWord:
-					start := cur
-					for start > 0 && runes[start-1] == ' ' {
-						start--
-					}
-					for start > 0 && runes[start-1] != ' ' {
-						start--
-					}
-					runes = append(runes[:start], runes[cur:]...)
-					cur = start
+		ctx.editingText = true
+		edited, ended := false, false
+		// applyKey performs one editing key and reports whether it ends editing.
+		applyKey := func(k KeyCode) bool {
+			switch k {
+			case KeyEnter, KeyEscape:
+				return true
+			case KeyLeft:
+				cur = max(0, cur-1)
+			case KeyRight:
+				cur = min(len(runes), cur+1)
+			case KeyHome:
+				cur = 0
+			case KeyEnd:
+				cur = len(runes)
+			case KeyBackspace:
+				if cur > 0 {
+					runes = append(runes[:cur-1], runes[cur:]...)
+					cur--
+					edited = true
+				}
+			case KeyDelete:
+				if cur < len(runes) {
+					runes = append(runes[:cur], runes[cur+1:]...)
+					edited = true
+				}
+			case KeyKillToEnd:
+				edited = edited || cur < len(runes)
+				runes = runes[:cur]
+			case KeyKillToStart:
+				edited = edited || cur > 0
+				runes = runes[cur:]
+				cur = 0
+			case KeyKillWord:
+				start := cur
+				for start > 0 && runes[start-1] == ' ' {
+					start--
+				}
+				for start > 0 && runes[start-1] != ' ' {
+					start--
+				}
+				edited = edited || start < cur
+				runes = append(runes[:start], runes[cur:]...)
+				cur = start
+			}
+			return false
+		}
+		applyText := func(s string) {
+			ins := singleLine(s)
+			if len(ins) == 0 {
+				return
+			}
+			joined := make([]rune, 0, len(runes)+len(ins))
+			joined = append(joined, runes[:cur]...)
+			joined = append(joined, ins...)
+			runes = append(joined, runes[cur:]...)
+			cur += len(ins)
+			edited = true
+		}
+
+		if events, ok := ctx.Input.ordered(); ok {
+			// Keys and text in the order they arrived. Enter or Escape ends
+			// editing there: what was typed before it is kept, and nothing
+			// after it touches the submitted text.
+			for _, ev := range events {
+				if ev.text != "" {
+					applyText(ev.text)
+				} else if applyKey(ev.key) {
+					ended = true
+					break
 				}
 			}
-			changed = len(runes) != before
-			if ins := singleLine(ctx.Input.Text); len(ins) > 0 {
-				joined := make([]rune, 0, len(runes)+len(ins))
-				joined = append(joined, runes[:cur]...)
-				joined = append(joined, ins...)
-				runes = append(joined, runes[cur:]...)
-				cur += len(ins)
-				changed = true
+		} else {
+			// The host wrote Keys and Text directly, so their relative order
+			// is unknown: keys first, then text.
+			for _, k := range ctx.Input.Keys {
+				if applyKey(k) {
+					ended = true
+					break
+				}
 			}
+			applyText(ctx.Input.Text)
 		}
-		if ctx.Input.KeyPressed(KeyEnter) || ctx.Input.KeyPressed(KeyEscape) {
+		changed = edited && string(runes) != text
+		if ended {
 			ctx.escapeUsed = true
 			ctx.Focus = 0
 			ctx.editingText = false

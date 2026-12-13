@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestListBoxWheelUpAndKeyInTheSameFrameDoesNotPanic(t *testing.T) {
@@ -809,8 +811,10 @@ func TestBackToBackSliderDragsAreSeparateInteractions(t *testing.T) {
 	if activations != 2 || deactivations != 2 || commits != 2 {
 		t.Fatalf("activations=%d deactivations=%d commits=%d, want 2 of each", activations, deactivations, commits)
 	}
-	if len(settled) != 2 {
-		t.Fatalf("settled values %v", settled)
+	// Each commit is read while its own value is still in place: the first
+	// before the second press overwrites it.
+	if len(settled) != 2 || settled[0] != 10.0/39 || settled[1] != 30.0/39 {
+		t.Fatalf("values read at each commit = %v, want [%v %v]", settled, 10.0/39, 30.0/39)
 	}
 
 	// A second press that changes nothing still ends the first interaction
@@ -911,5 +915,133 @@ func TestSwitchingSubmenusNeverDrawsBoth(t *testing.T) {
 		if string(renderRaster(ctx).Pix) != firstPix {
 			t.Fatalf("raster hover frame differs from the settled frame (row %d)", tc.row)
 		}
+	}
+}
+
+// A drag is reported as finished on the frame the button is released, so the
+// host reads the value it settled on before anything else can change it.
+func TestDragDeactivationIsReportedOnTheReleaseFrame(t *testing.T) {
+	ctx := New(WithScreenSize(40, 4))
+	val := 0.0
+	var got lifecycle
+	build := func() {
+		runFrame(ctx, func() {
+			ctx.SliderFloat("##s", &val, 0, 1, "")
+			got = queryLifecycle(ctx)
+		})
+	}
+	build()
+	press(ctx, 10, 0)
+	build()
+	if got != (lifecycle{activated: true, active: true, edited: true}) {
+		t.Fatalf("press frame = %+v", got)
+	}
+	release(ctx, 10, 0)
+	build()
+	if !got.deactivated || !got.afterEdit {
+		t.Fatalf("release frame = %+v, want deactivated and committed", got)
+	}
+	build()
+	if got != (lifecycle{}) {
+		t.Fatalf("frame after release = %+v, want nothing", got)
+	}
+
+	// Press and release that both arrive before one frame.
+	ctx.Input.SetMousePos(30, 0)
+	ctx.Input.MousePressed, ctx.Input.MouseReleased, ctx.Input.MouseDown = true, true, false
+	build()
+	if !got.activated || !got.deactivated || !got.afterEdit || val != 30.0/39 {
+		t.Fatalf("press and release in one frame = %+v val=%v", got, val)
+	}
+	build()
+	if got != (lifecycle{}) {
+		t.Fatalf("frame after a one-frame click = %+v", got)
+	}
+
+	// Released away from a button: no click, but the interaction still ends once.
+	clicked, ends := 0, 0
+	bbuild := func() {
+		runFrame(ctx, func() {
+			if ctx.Button("Go") {
+				clicked++
+			}
+			if ctx.IsItemDeactivated() {
+				ends++
+			}
+		})
+	}
+	bbuild()
+	press(ctx, 1, 1)
+	bbuild()
+	release(ctx, 30, 3)
+	bbuild()
+	bbuild()
+	if clicked != 0 || ends != 1 {
+		t.Fatalf("release away from the button: clicked=%d ends=%d, want 0 and 1", clicked, ends)
+	}
+}
+
+func TestTextInputAppliesBatchedEventsInOrder(t *testing.T) {
+	paste := func(s string) tea.Msg { return tea.PasteMsg{Content: s} }
+	typ := func(r rune) tea.Msg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
+	k := func(code rune) tea.Msg { return tea.KeyPressMsg{Code: code} }
+	for _, tc := range []struct {
+		name string
+		msgs []tea.Msg
+		want string
+	}{
+		{"paste, Backspace, Enter", []tea.Msg{paste("XY"), k(tea.KeyBackspace), k(tea.KeyEnter)}, "oldX"},
+		{"Backspace, paste", []tea.Msg{k(tea.KeyBackspace), paste("XY")}, "olXY"},
+		{"Enter then Backspace leaves the submitted text", []tea.Msg{typ('!'), k(tea.KeyEnter), k(tea.KeyBackspace), typ('?')}, "old!"},
+		{"Escape then typing", []tea.Msg{k(tea.KeyEscape), typ('x')}, "old"},
+		{"type, Left, type", []tea.Msg{typ('a'), k(tea.KeyLeft), typ('b')}, "oldba"},
+		{"Home, type, End, type", []tea.Msg{k(tea.KeyHome), typ('<'), k(tea.KeyEnd), typ('>')}, "<old>"},
+		{"space between letters", []tea.Msg{typ('a'), k(tea.KeySpace), typ('b')}, "olda b"},
+		{"kill word then type", []tea.Msg{tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl}, typ('n'), typ('o')}, "no"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := newTextUI("old", 20)
+			for _, m := range tc.msgs {
+				u.ctx.ProcessInput(m)
+			}
+			u.build()
+			u.build()
+			if u.value != tc.want {
+				t.Fatalf("value = %q, want %q", u.value, tc.want)
+			}
+		})
+	}
+}
+
+func TestTextInputOrderedInputAPI(t *testing.T) {
+	// Hosts that feed input without Bubble Tea keep the order with AddText and AddKey.
+	u := newTextUI("old", 20)
+	u.ctx.Input.AddText("XY")
+	u.ctx.Input.AddKey(KeyBackspace)
+	u.ctx.Input.AddKey(KeyEnter)
+	u.build()
+	if u.value != "oldX" {
+		t.Fatalf("AddText/AddKey: value = %q, want %q", u.value, "oldX")
+	}
+	if !u.ctx.Input.KeyPressed(KeyNone) && len(u.ctx.Input.Keys) != 0 {
+		t.Fatalf("input was not reset after the frame")
+	}
+	// Hosts that still set the fields directly get keys first, then text.
+	v := newTextUI("old", 20)
+	v.ctx.Input.Keys = append(v.ctx.Input.Keys, KeyBackspace)
+	v.ctx.Input.Text = "XY"
+	v.build()
+	if v.value != "olXY" {
+		t.Fatalf("direct fields: value = %q, want %q", v.value, "olXY")
+	}
+	// Mixing the two styles in one frame falls back to keys first as well,
+	// rather than applying part of the input twice or not at all.
+	w := newTextUI("old", 20)
+	w.ctx.Input.AddText("A")
+	w.ctx.Input.Text += "B"
+	w.ctx.Input.Keys = append(w.ctx.Input.Keys, KeyBackspace)
+	w.build()
+	if w.value != "olAB" {
+		t.Fatalf("mixed: value = %q, want %q", w.value, "olAB")
 	}
 }

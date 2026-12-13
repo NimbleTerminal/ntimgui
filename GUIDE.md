@@ -292,12 +292,12 @@ After any widget, `LastWidgetRect` holds its rectangle and these queries describ
 | Query | True when |
 | --- | --- |
 | `IsItemHovered()` | The mouse is over it. Works for static widgets (`Label`, `ProgressBar`, `Separator`, `KeyValue`, plots) too, so `Tooltip` can follow them. |
-| `IsItemActive()` | The mouse button is held on it. |
+| `IsItemActive()` | The mouse button is held on it. False on the release frame. |
 | `IsItemFocused()` | It has keyboard focus. |
 | `IsItemActivated()` | The mouse button went down on it this frame. |
 | `IsItemEdited()` | Its value changed this frame. |
-| `IsItemDeactivated()` | The interaction ended. True for one frame. |
-| `IsItemDeactivatedAfterEdit()` | The interaction ended and changed the value. True for one frame. |
+| `IsItemDeactivated()` | The interaction ended. True for one frame: the one in which the button is released. |
+| `IsItemDeactivatedAfterEdit()` | The interaction ended and changed the value. True on that same frame, while the widget's value is still the one it settled on. |
 
 Use the last one to do expensive work once per edit instead of on every frame of a drag:
 
@@ -508,6 +508,12 @@ ui.Input.SetMousePixelPos(px, py, cellW, cellH)
 // Bubble Tea with SGR-pixel mouse reporting: let ProcessInput convert.
 ui.SetPixelMouse(cellW, cellH)
 ```
+
+**Feeding input yourself.** Without Bubble Tea, add keys and text with
+`ui.Input.AddKey(k)` and `ui.Input.AddText(s)` rather than writing `Input.Keys` and
+`Input.Text`. They record arrival order, so a paste followed by Backspace and Enter in
+one frame is applied in that order. Input written to the fields directly still works,
+with keys applied before text.
 
 **Keyboard.** Tab and Shift+Tab move focus through every widget. Enter or Space
 activates the focused one. Left/Right adjust sliders and selectors, Up/Down move within

@@ -60,7 +60,7 @@ func (g *game) Update() error {
 			if code == ntimgui.KeyTab && ebiten.IsKeyPressed(ebiten.KeyShift) {
 				code = ntimgui.KeyShiftTab
 			}
-			in.Keys = append(in.Keys, code)
+			in.AddKey(code)
 		}
 	}
 	clicked := in.MousePressed // EndFrame consumes input edges.
