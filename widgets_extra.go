@@ -191,42 +191,34 @@ func (ctx *Context) ListBox(label string, selected *int, items []string, heightR
 		scroll += ctx.Input.WheelY
 		ctx.wheelUsed = true
 	}
-	if ctx.Focus == id && len(items) > 0 {
-		if ctx.Input.KeyPressed(KeyUp) && cur > 0 {
-			cur--
-			ctx.upDownUsed = true
-			if selected != nil {
-				*selected = cur
-			}
-			if cur < scroll {
-				scroll = cur
-			}
-			ctx.Storage.SetInt(scrollID, scroll)
-			ctx.markEdited(id)
-			ctx.drawListBoxContents(bounds, display, items, cur, scroll, id)
-			return true
-		}
-		if ctx.Input.KeyPressed(KeyDown) && cur+1 < len(items) {
-			cur++
-			ctx.upDownUsed = true
-			if selected != nil {
-				*selected = cur
-			}
-			if cur >= scroll+innerH {
-				scroll = cur - innerH + 1
-			}
-			ctx.Storage.SetInt(scrollID, scroll)
-			ctx.markEdited(id)
-			ctx.drawListBoxContents(bounds, display, items, cur, scroll, id)
-			return true
-		}
-	}
-
+	// Clamp before anything indexes items with it: the wheel can push the
+	// offset past either end in the same frame as a key press.
 	maxScroll := max(0, len(items)-innerH)
 	scroll = max(0, min(maxScroll, scroll))
-	ctx.Storage.SetInt(scrollID, scroll)
 
 	changed := false
+	if ctx.Focus == id && len(items) > 0 {
+		moved := false
+		if ctx.Input.KeyPressed(KeyUp) && cur > 0 {
+			cur--
+			moved = true
+		} else if ctx.Input.KeyPressed(KeyDown) && cur+1 < len(items) {
+			cur++
+			moved = true
+		}
+		if moved {
+			ctx.upDownUsed = true
+			changed = true
+			// Keep the new selection in view.
+			if cur < scroll {
+				scroll = cur
+			} else if cur >= scroll+innerH {
+				scroll = cur - innerH + 1
+			}
+		}
+	}
+	ctx.Storage.SetInt(scrollID, scroll)
+
 	inner := bounds.Inset(1, 1)
 	for row := 0; row < innerH; row++ {
 		idx := scroll + row

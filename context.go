@@ -66,6 +66,7 @@ type Context struct {
 	popupStack     []popupFrame
 	popupDismissed bool // a press outside dismissed the popups this frame
 	escapeUsed     bool // a widget consumed this frame's Escape
+	cancelActive   bool // a popup opened: end any drag at the next BeginFrame
 	grabFocus      bool // the next focusable widget takes keyboard focus
 	inMenuBar      bool
 	menuBarRect    Rect

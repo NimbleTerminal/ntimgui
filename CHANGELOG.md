@@ -54,6 +54,9 @@ Measured on one frame of a 44x46 panel of about 30 widgets (sliders, plots, a li
 
 - A multi-row widget such as `ListBox` no longer leaks its row height into the vertical advance of the widgets after it. Mixed-height `SameLine` rows still advance by the tallest widget in the row.
 - `SetCursorPos` resets the pending row height, and its X coordinate now applies to the next widget in a vertical layout instead of being ignored.
+- `ListBox` no longer panics when the wheel scrolls it past its top in the same frame as an Up or Down key press. The scroll offset is clamped before use.
+- `SliderInt` on a small range (such as 0 to 5) now moves one unit per Left/Right key press; before, the step rounded away and the value never changed.
+- Sliders report a change only when the value actually changes. Pressing a key at a limit, or dragging a `SliderInt` by less than one unit, no longer returns true.
 - A `SameLine` call with no preceding widget is dropped instead of being applied to a later pair of widgets.
 
 ### Dependencies

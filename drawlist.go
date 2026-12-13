@@ -154,9 +154,11 @@ func (dl *DrawList) patchBounds(l Layer, idx int, bounds Rect) {
 	}
 }
 
-// shift moves commands [start, end) of layer l by (dx, dy), leaving the index
-// ranges in skip alone. Clip rectangles other than screen move with them.
-func (dl *DrawList) shift(l Layer, start, end int, skip [][2]int, dx, dy int, screen Rect) {
+// settle finishes commands [start, end) of layer l that were recorded under
+// the placeholder clip open: it moves them by (dx, dy) and clips them to
+// screen. Narrower clips (a child region inside a popup) move with their
+// commands. The index ranges in skip belong to nested popups, already settled.
+func (dl *DrawList) settle(l Layer, start, end int, skip [][2]int, dx, dy int, open, screen Rect) {
 	cmds := dl.layers[l]
 	for i := max(0, start); i < min(end, len(cmds)); i++ {
 		skipped := false
@@ -171,11 +173,13 @@ func (dl *DrawList) shift(l Layer, start, end int, skip [][2]int, dx, dy int, sc
 		}
 		cmds[i].Bounds.X += dx
 		cmds[i].Bounds.Y += dy
-		if cmds[i].Clip != screen {
-			cmds[i].Clip.X += dx
-			cmds[i].Clip.Y += dy
-			cmds[i].Clip = cmds[i].Clip.Intersect(screen)
+		if cmds[i].Clip == open {
+			cmds[i].Clip = screen
+			continue
 		}
+		cmds[i].Clip.X += dx
+		cmds[i].Clip.Y += dy
+		cmds[i].Clip = cmds[i].Clip.Intersect(screen)
 	}
 }
 

@@ -313,9 +313,10 @@ func (ctx *Context) SliderFloat(label string, value *float64, minVal, maxVal flo
 	return ctx.slider(label, value, minVal, maxVal, format, 0)
 }
 
-// slider implements SliderFloat and SliderInt. wheelStep is the value change
-// per wheel tick, or 0 for a hundredth of the range.
-func (ctx *Context) slider(label string, value *float64, minVal, maxVal float64, format string, wheelStep float64) bool {
+// slider implements SliderFloat and SliderInt. A unit > 0 snaps the value to
+// multiples of unit above minVal, and is the smallest keyboard and wheel step.
+// It reports a change only when the stored value actually differs.
+func (ctx *Context) slider(label string, value *float64, minVal, maxVal float64, format string, unit float64) bool {
 	display, id := ctx.GetID(label)
 	if format == "" {
 		format = "%.2f"
@@ -327,6 +328,14 @@ func (ctx *Context) slider(label string, value *float64, minVal, maxVal float64,
 	if maxVal <= minVal {
 		maxVal = minVal + 1
 	}
+	snap := func(v float64) float64 {
+		if unit > 0 {
+			v = minVal + math.Round((v-minVal)/unit)*unit
+		}
+		return max(minVal, min(maxVal, v))
+	}
+	val = snap(val)
+	orig := val
 
 	availW := max(14, ctx.AvailableWidth())
 	bounds := ctx.AllocateRect(availW, 1)
@@ -350,28 +359,27 @@ func (ctx *Context) slider(label string, value *float64, minVal, maxVal float64,
 		}
 	}
 
-	changed := false
 	if ctx.Active == id && (ctx.Input.MouseDown || ctx.Input.MousePressed) {
 		// The thumb travels between the centres of the first and last cells.
 		dragID := hashString(id, "##dragx")
 		fx := ctx.Input.mouseCellX()
 		span := float64(max(1, trackRect.W-1))
-		var newVal float64
 		if ctx.Input.Shift && !ctx.Input.MousePressed {
-			// Precision mode: move relative to the last position, ten times finer.
-			newVal = val + (fx-ctx.Storage.Float(dragID, fx))/span*(maxVal-minVal)*0.1
+			// Precision mode: move relative to an anchor, ten times finer. The
+			// anchor only advances when the value does, so small movements
+			// add up on a slider that snaps to whole units.
+			moved := snap(val + (fx-ctx.Storage.Float(dragID, fx))/span*(maxVal-minVal)*0.1)
+			if moved != val {
+				val = moved
+				ctx.Storage.SetFloat(dragID, fx)
+			}
 		} else {
 			t := 0.0
 			if trackRect.W > 1 {
 				t = (fx - (float64(trackRect.X) + 0.5)) / span
 			}
-			newVal = minVal + max(0, min(1, t))*(maxVal-minVal)
-		}
-		ctx.Storage.SetFloat(dragID, fx)
-		newVal = max(minVal, min(maxVal, newVal))
-		if math.Abs(newVal-val) > 1e-9 {
-			val = newVal
-			changed = true
+			val = snap(minVal + max(0, min(1, t))*(maxVal-minVal))
+			ctx.Storage.SetFloat(dragID, fx)
 		}
 	}
 
@@ -379,26 +387,30 @@ func (ctx *Context) slider(label string, value *float64, minVal, maxVal float64,
 		// Only a slider that was deliberately focused takes the wheel, so
 		// scrolling a panel past its sliders does not change them.
 		ctx.wheelUsed = true
-		if wheelStep <= 0 {
-			wheelStep = (maxVal - minVal) / 100
+		step := max(unit, (maxVal-minVal)/100)
+		if unit > 0 {
+			step = unit
 		}
-		val = max(minVal, min(maxVal, val-float64(ctx.Input.WheelY)*wheelStep))
-		changed = true
+		val = snap(val - float64(ctx.Input.WheelY)*step)
 	}
 
 	if ctx.Focus == id {
+		// A twentieth of the range, but never less than one unit, so a small
+		// integer range still moves on every key press.
 		step := (maxVal - minVal) / 20.0
+		if unit > 0 {
+			step = max(unit, math.Round(step/unit)*unit)
+		}
 		if ctx.Input.KeyPressed(KeyLeft) {
-			val = max(minVal, val-step)
-			changed = true
+			val = snap(val - step)
 		}
 		if ctx.Input.KeyPressed(KeyRight) {
-			val = min(maxVal, val+step)
-			changed = true
+			val = snap(val + step)
 		}
 	}
 
-	val = max(minVal, min(maxVal, val))
+	// Reaching a limit, or moving by less than one unit, is not an edit.
+	changed := math.Abs(val-orig) > 1e-9
 	if changed {
 		ctx.markEdited(id)
 		if value != nil {
@@ -629,13 +641,23 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 		ctx.commitThisFrame = id
 	}
 
-	// Scroll horizontally so the cursor cell stays inside the field.
+	// Scroll horizontally so the cursor cell stays inside the field. Walking
+	// back from the cursor costs at most the field width, however long the
+	// text is. An unfocused field has no cursor and shows its start.
 	if !focused {
 		off = 0
-	}
-	off = min(off, cur)
-	for off < cur && cellsOf(runes[off:cur])+1 > visW {
-		off++
+	} else {
+		off = min(off, cur)
+		cursorW := 1 // two cells when the cursor sits on a wide rune
+		if cur < len(runes) {
+			cursorW = max(1, runeCells(runes[cur]))
+		}
+		first, used := cur, 0
+		for first > off && used+runeCells(runes[first-1]) <= visW-cursorW {
+			used += runeCells(runes[first-1])
+			first--
+		}
+		off = first
 	}
 	ctx.Storage.SetInt(curID, cur)
 	ctx.Storage.SetInt(offID, off)

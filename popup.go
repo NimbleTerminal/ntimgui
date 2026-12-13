@@ -76,6 +76,12 @@ func WithPopupTitle(title string) PopupOption {
 
 const popupMinContentW = 12
 
+// popupClip is the clip rectangle in force while a popup's content is
+// declared. A popup is laid out before its size is known and moved onto the
+// screen at EndPopup, so its commands must not be culled against the screen
+// where they are first placed. EndPopup replaces it with the screen.
+var popupClip = Rect{X: -1 << 20, Y: -1 << 20, W: 1 << 21, H: 1 << 21}
+
 // OpenPopup opens the popup that a later BeginPopup or BeginPopupModal call
 // with the same name, in the same ID scope, will draw. The popup appears under
 // the most recently declared widget, or at the mouse cursor when there is
@@ -149,6 +155,7 @@ func (ctx *Context) openPopupAt(id ID, anchor Point, owner Rect, minW int, menu 
 		seenFrame:   ctx.frame,
 	})
 	ctx.Focus = 0
+	ctx.cancelActive = ctx.Active != 0
 }
 
 // closePopupsFrom removes open popups from level upward.
@@ -167,6 +174,13 @@ func (ctx *Context) closePopupsFrom(level int, restoreFocus bool) {
 func (ctx *Context) beginFramePopups() {
 	ctx.popupStack = ctx.popupStack[:0]
 	ctx.popupDismissed = false
+	if ctx.cancelActive {
+		// A popup opened last frame. Whatever was being dragged beneath it
+		// stops here, before any widget runs, so that widget sees an ordinary
+		// deactivation and reports IsItemDeactivatedAfterEdit.
+		ctx.cancelActive = false
+		ctx.Active = 0
+	}
 	if !ctx.Input.MousePressed || len(ctx.openPopups) == 0 {
 		return
 	}
@@ -312,7 +326,7 @@ func (ctx *Context) beginPopup(id ID, cfg PopupConfig, modal bool) bool {
 
 	screen := ctx.Bounds()
 	ctx.DrawList.SetLayer(LayerPopup)
-	ctx.DrawList.PushClipRectUnclipped(screen)
+	ctx.DrawList.PushClipRectUnclipped(popupClip)
 	pf.boxIdx = ctx.DrawList.reserve(DrawCmd{
 		Kind:   CmdBox,
 		Bounds: Rect{X: pf.pos.X, Y: pf.pos.Y, W: w, H: h},
@@ -387,9 +401,7 @@ func (ctx *Context) EndPopup() {
 	// frame in the wrong place.
 	final := ctx.placePopup(pf, w, h)
 	end := ctx.DrawList.layerLen(LayerPopup)
-	if dx, dy := final.X-pf.pos.X, final.Y-pf.pos.Y; dx != 0 || dy != 0 {
-		ctx.DrawList.shift(LayerPopup, pf.boxIdx, end, pf.skip, dx, dy, ctx.Bounds())
-	}
+	ctx.DrawList.settle(LayerPopup, pf.boxIdx, end, pf.skip, final.X-pf.pos.X, final.Y-pf.pos.Y, popupClip, ctx.Bounds())
 	rect := Rect{X: final.X, Y: final.Y, W: w, H: h}
 	ctx.DrawList.patchBounds(LayerPopup, pf.boxIdx, rect)
 

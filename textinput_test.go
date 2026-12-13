@@ -16,6 +16,7 @@ type textUI struct {
 	value   string
 	width   int
 	rect    Rect
+	curEnd  int // last column of the cursor found by cursorCol
 	changed bool
 	commit  bool
 }
@@ -66,10 +67,14 @@ func (u *textUI) cursorCol(t *testing.T) int {
 			t.Fatalf("cursor at column %d: glyph=%v raster=%v", x, inGlyph, inRaster)
 		}
 		if inGlyph {
-			if col >= 0 {
-				t.Fatalf("more than one cursor cell (%d and %d)", col, x)
+			// A cursor on a wide rune covers its two cells.
+			if col >= 0 && x != u.curEnd+1 {
+				t.Fatalf("cursor cells are not adjacent (%d and %d)", col, x)
 			}
-			col = x
+			if col < 0 {
+				col = x
+			}
+			u.curEnd = x
 		}
 	}
 	return col
