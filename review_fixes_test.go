@@ -1004,8 +1004,7 @@ func TestTextInputAppliesBatchedEventsInOrder(t *testing.T) {
 			for _, m := range tc.msgs {
 				u.ctx.ProcessInput(m)
 			}
-			u.build()
-			u.build()
+			settleFrames(u.ctx, u.build)
 			if u.value != tc.want {
 				t.Fatalf("value = %q, want %q", u.value, tc.want)
 			}
@@ -1019,12 +1018,13 @@ func TestTextInputOrderedInputAPI(t *testing.T) {
 	u.ctx.Input.AddText("XY")
 	u.ctx.Input.AddKey(KeyBackspace)
 	u.ctx.Input.AddKey(KeyEnter)
-	u.build()
+	u.ctx.Input.AddKey(KeyBackspace) // after Enter: must not touch the text
+	settleFrames(u.ctx, u.build)
 	if u.value != "oldX" {
 		t.Fatalf("AddText/AddKey: value = %q, want %q", u.value, "oldX")
 	}
-	if !u.ctx.Input.KeyPressed(KeyNone) && len(u.ctx.Input.Keys) != 0 {
-		t.Fatalf("input was not reset after the frame")
+	if len(u.ctx.Input.Keys) != 0 || u.ctx.Input.Text != "" {
+		t.Fatalf("input was not reset after the frames")
 	}
 	// Hosts that still set the fields directly get keys first, then text.
 	v := newTextUI("old", 20)
@@ -1254,8 +1254,7 @@ func TestReleasePositionIsNotOverwrittenByLaterMotion(t *testing.T) {
 	ctx.ProcessInput(tea.MouseMotionMsg{X: 40, Y: 0, Button: tea.MouseLeft})
 	ctx.ProcessInput(tea.MouseReleaseMsg{X: 70, Y: 0, Button: tea.MouseLeft})
 	ctx.ProcessInput(tea.MouseMotionMsg{X: 95, Y: 3})
-	build()
-	build()
+	settleFrames(ctx, build)
 	if val != 70 || len(committed) != 1 || committed[0] != 70 {
 		t.Fatalf("val=%v committed=%v, want 70 and [70]", val, committed)
 	}
@@ -1265,7 +1264,7 @@ func TestReleasePositionIsNotOverwrittenByLaterMotion(t *testing.T) {
 	build()
 	ctx.ProcessInput(tea.MouseReleaseMsg{X: 2, Y: 1, Button: tea.MouseLeft})
 	ctx.ProcessInput(tea.MouseMotionMsg{X: 60, Y: 4})
-	build()
+	settleFrames(ctx, build)
 	if clicks != 1 {
 		t.Fatalf("release on the button followed by motion away: clicks=%d, want 1", clicks)
 	}
@@ -1274,7 +1273,7 @@ func TestReleasePositionIsNotOverwrittenByLaterMotion(t *testing.T) {
 	build()
 	ctx.ProcessInput(tea.MouseReleaseMsg{X: 60, Y: 4, Button: tea.MouseLeft})
 	ctx.ProcessInput(tea.MouseMotionMsg{X: 2, Y: 1})
-	build()
+	settleFrames(ctx, build)
 	if clicks != 1 {
 		t.Fatalf("release off the button followed by motion onto it: clicks=%d, want still 1", clicks)
 	}
@@ -1302,7 +1301,7 @@ func TestPressPositionIsNotOverwrittenByLaterMotion(t *testing.T) {
 	// Press on slider a, then drag down across slider b before the frame.
 	ctx.ProcessInput(tea.MouseClickMsg{X: 10, Y: 0, Button: tea.MouseLeft})
 	ctx.ProcessInput(tea.MouseMotionMsg{X: 60, Y: 1, Button: tea.MouseLeft})
-	build()
+	settleFrames(ctx, build)
 	if a != 60 || b != 0 {
 		t.Fatalf("press on the first slider then motion: a=%v b=%v, want 60 and 0", a, b)
 	}
@@ -1313,9 +1312,9 @@ func TestPressPositionIsNotOverwrittenByLaterMotion(t *testing.T) {
 	ctx.ProcessInput(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
 	ctx.ProcessInput(tea.MouseReleaseMsg{X: 2, Y: 2, Button: tea.MouseLeft})
 	ctx.ProcessInput(tea.MouseMotionMsg{X: 80, Y: 5})
-	build()
+	settleFrames(ctx, build)
 	if clicks != 1 {
-		t.Fatalf("click then motion away in one frame: clicks=%d, want 1", clicks)
+		t.Fatalf("click then motion away in one batch: clicks=%d, want 1", clicks)
 	}
 
 	// Hosts that set the fields directly have no event positions: current position is used.
@@ -1340,7 +1339,7 @@ func TestPixelReleasePositionIsKept(t *testing.T) {
 	build()
 	ctx.ProcessInput(tea.MouseReleaseMsg{X: 107, Y: 5, Button: tea.MouseLeft})
 	ctx.ProcessInput(tea.MouseMotionMsg{X: 190, Y: 30})
-	build()
+	settleFrames(ctx, build)
 	if !near(val, 0.51) {
 		t.Fatalf("pixel release at x=107 then motion: val=%v, want 0.51", val)
 	}

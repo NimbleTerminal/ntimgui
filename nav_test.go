@@ -59,6 +59,7 @@ func TestProcessInputPixelMouseMode(t *testing.T) {
 	if !in.MousePressed {
 		t.Fatalf("pixel-mode click did not press")
 	}
+	runFrame(ctx, func() {})
 	ctx.SetPixelMouse(0, 0)
 	ctx.ProcessInput(tea.MouseMotionMsg{X: 7, Y: 3})
 	if ctx.Input.MouseX != 7 || ctx.Input.MouseY != 3 || ctx.Input.HasPixelPos {

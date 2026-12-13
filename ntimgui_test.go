@@ -216,18 +216,25 @@ func TestWidgetsCheckboxRadioSliderTextInput(t *testing.T) {
 	ctx.ProcessInput(tea.MouseReleaseMsg{X: inputRect.X + 10, Y: inputRect.Y, Button: tea.MouseLeft})
 	ctx.ProcessInput(tea.KeyPressMsg{Code: '-', Text: "-"})
 	ctx.ProcessInput(tea.KeyPressMsg{Code: 'c', Text: "c"})
-	ctx.BeginFrame()
-	ctx.Checkbox("Wireframe", &wireframe)
-	ctx.RadioButtonInt("GPU", &mode, 0)
-	ctx.RadioButtonInt("Software", &mode, 1)
-	ctx.SliderFloat("FOV", &fov, 30, 120, "%.0f")
-	if !ctx.TextInput("Model", &name, 14) || name != "spot-c" {
+	// The press, the release and the typing each take a frame, exactly as if
+	// the host had built a frame after every event.
+	typed, capturing := false, false
+	settleFrames(ctx, func() {
+		ctx.BeginFrame()
+		ctx.Checkbox("Wireframe", &wireframe)
+		ctx.RadioButtonInt("GPU", &mode, 0)
+		ctx.RadioButtonInt("Software", &mode, 1)
+		ctx.SliderFloat("FOV", &fov, 30, 120, "%.0f")
+		typed = ctx.TextInput("Model", &name, 14) || typed
+		capturing = ctx.WantCaptureKeyboard()
+		ctx.EndFrame()
+	})
+	if !typed || name != "spot-c" {
 		t.Fatalf("expected TextInput to append typed characters, got %q", name)
 	}
-	if !ctx.WantCaptureKeyboard() {
+	if !capturing {
 		t.Fatalf("expected WantCaptureKeyboard() = true when TextInput is focused")
 	}
-	ctx.EndFrame()
 }
 
 func TestPanelDragCollapseAndCapture(t *testing.T) {

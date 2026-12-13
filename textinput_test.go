@@ -212,7 +212,7 @@ func TestTextInputPasteAndControlKeysFromBubbleTea(t *testing.T) {
 	}
 	u.ctx.ProcessInput(tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl})
 	u.ctx.ProcessInput(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-	u.build()
+	settleFrames(u.ctx, u.build)
 	if u.value != "" {
 		t.Fatalf("after Ctrl+E Ctrl+U, value = %q", u.value)
 	}

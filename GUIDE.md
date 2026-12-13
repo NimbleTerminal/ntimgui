@@ -511,19 +511,34 @@ ui.SetPixelMouse(cellW, cellH)
 
 **Feeding input yourself.** Without Bubble Tea, add keys and text with
 `ui.Input.AddKey(k)` and `ui.Input.AddText(s)` rather than writing `Input.Keys` and
-`Input.Text`. They record arrival order, so a paste followed by Backspace and Enter in
-one frame is applied in that order. Input written to the fields directly still works,
-with keys applied before text.
+`Input.Text`. They keep arrival order. Input written to the fields directly still
+works, with keys applied before text.
 
-Input that arrives after a Tab (or a `Nav` Up/Down) in the same frame is meant for the
-widget that receives focus, so it is held for the next frame. Focus itself moves at
-the end of a frame, so the new focus is drawn, and an edited field that lost focus
-reports its commit, on the frame after. If your host only builds a frame when an event
-arrives, build another while `ui.HasPendingInput()` is true.
+**Several events per frame.** Input that goes through `ProcessInput`, `Nav`, `AddKey`
+or `AddText` is applied as if you had built a frame after every event. A frame takes
+any amount of pointer motion and typed text, but only one button press or release, one
+key, or one wheel tick; whatever arrived after that waits for the following frames. So
+a click lands where it happened even if the pointer has since moved, a drag commits the
+value it was released on, and text typed after a Tab goes to the next field, however
+your host batches its events.
 
-`ProcessInput` also remembers where the button was pressed and released. If the
-pointer moves again before the frame is built, the click still lands where it
-happened and a drag ends where the button came up.
+If you build a frame for every event (the Bubble Tea pattern above) or render
+continuously (a game loop), there is nothing to do. If you collect several events and
+then build one frame, keep building while input is pending:
+
+```go
+for _, msg := range batch {
+    m.ui.ProcessInput(msg)
+}
+m.buildUI()
+for m.ui.HasPendingInput() {
+    m.buildUI()
+}
+```
+
+`HasPendingInput` is also true after a frame that moved keyboard focus, because the new
+focus is drawn, and an edited field that lost focus reports its commit, on the next
+frame. Running the loop above after every event makes both immediate.
 
 **Keyboard.** Tab and Shift+Tab move focus through every widget. Enter or Space
 activates the focused one. Left/Right adjust sliders and selectors, Up/Down move within

@@ -14,6 +14,18 @@ func runFrame(ctx *Context, fn func()) {
 	ctx.EndFrame()
 }
 
+// settleFrames builds frames until all the input received has been handled,
+// as a host that batches events does.
+func settleFrames(ctx *Context, build func()) {
+	for i := 0; i < 1000; i++ {
+		build()
+		if !ctx.HasPendingInput() {
+			return
+		}
+	}
+	panic("input never settled")
+}
+
 func press(ctx *Context, x, y int) {
 	ctx.Input.SetMousePos(x, y)
 	ctx.Input.MousePressed = true
