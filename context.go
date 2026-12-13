@@ -54,6 +54,7 @@ type Context struct {
 	activeEdited    ID   // widget edited during its current activation
 	editedThisFrame ID   // widget whose value changed this frame
 	commitThisFrame ID   // widget forcing IsItemDeactivatedAfterEdit this frame
+	textDirty       ID   // TextInput with edits not yet committed by losing focus
 	staticHovered   bool // mouse is over the last non-interactive widget
 
 	// Popups.
@@ -306,7 +307,7 @@ func (ctx *Context) IsItemDeactivatedAfterEdit() bool {
 		return ctx.activeEdited == id
 	}
 	// An edit made without a mouse activation (keyboard) is complete at once.
-	return ctx.editedThisFrame == id && ctx.Active != id
+	return ctx.editedThisFrame == id && ctx.Active != id && ctx.textDirty != id
 }
 
 // IsItemActive reports whether the most recently declared widget is Active.

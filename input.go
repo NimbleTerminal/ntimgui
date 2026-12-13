@@ -26,6 +26,12 @@ const (
 	KeyDelete
 	KeyPageUp
 	KeyPageDown
+	// KeyKillToEnd deletes from the cursor to the end of a text field (Ctrl+K).
+	KeyKillToEnd
+	// KeyKillToStart deletes from the start of a text field to the cursor (Ctrl+U).
+	KeyKillToStart
+	// KeyKillWord deletes the word before the cursor (Ctrl+W).
+	KeyKillWord
 )
 
 // InputState holds both continuous cursor state and per-frame edge events.
@@ -145,7 +151,31 @@ func (ctx *Context) ProcessInput(msg tea.Msg) bool {
 		}
 		return true
 
+	case tea.PasteMsg:
+		ctx.Input.Text += m.Content
+		return true
+
 	case tea.KeyPressMsg:
+		if m.Mod == tea.ModCtrl {
+			// Readline-style editing keys for TextInput.
+			switch m.Code {
+			case 'a':
+				ctx.Input.Keys = append(ctx.Input.Keys, KeyHome)
+				return true
+			case 'e':
+				ctx.Input.Keys = append(ctx.Input.Keys, KeyEnd)
+				return true
+			case 'k':
+				ctx.Input.Keys = append(ctx.Input.Keys, KeyKillToEnd)
+				return true
+			case 'u':
+				ctx.Input.Keys = append(ctx.Input.Keys, KeyKillToStart)
+				return true
+			case 'w':
+				ctx.Input.Keys = append(ctx.Input.Keys, KeyKillWord)
+				return true
+			}
+		}
 		switch m.Code {
 		case tea.KeyTab:
 			if m.Mod&tea.ModShift != 0 {

@@ -16,8 +16,11 @@
 - `WantCaptureKeyboard` reports true while a popup is open, and `WantCaptureMouse` reports true while a modal is open and for the click that dismisses a popup.
 - Inside a popup, Up and Down move keyboard focus between its widgets.
 
+- `TextInput` is now a single-line editor: a cursor with Left/Right/Home/End, Backspace and Delete at the cursor, click to place the cursor, horizontal scrolling that keeps the cursor in view, and multi-rune paste (`tea.PasteMsg`). `ProcessInput` maps Ctrl+A/E to Home/End and Ctrl+K/U/W to the new `KeyKillToEnd`, `KeyKillToStart`, and `KeyKillWord` key codes. `IsItemDeactivatedAfterEdit` reports once when an edited field loses focus.
+
 ### Changed
 
+- `TextInput` draws a block cursor on the cell being edited instead of appending a `▏` glyph, and clicking in the field places the cursor at the clicked cell rather than always editing at the end.
 - `LayerOverlay` moved from value 2 to 3 to make room for `LayerPopup`. Code that uses the named constants is unaffected.
 - Panel scroll offsets are clamped in the frame they change, so a panel can no longer be scrolled past its content for a frame.
 - The mouse wheel goes to the innermost region that can scroll. A `ListBox` with more items than rows takes the wheel, so its enclosing panel no longer scrolls with it. A panel whose content fits ignores the wheel.

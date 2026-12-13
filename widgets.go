@@ -5,7 +5,6 @@ package ntimgui
 import (
 	"fmt"
 	"math"
-	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
 )
@@ -461,6 +460,15 @@ func (ctx *Context) CollapsingHeader(label string, defaultOpen bool) bool {
 
 // TextInput evaluates a single-line editable text box and returns true when its
 // contents are modified.
+//
+// While focused it is a line editor: typed and pasted text is inserted at the
+// cursor, Left/Right/Home/End move the cursor, Backspace and Delete remove the
+// rune before and under it, and KeyKillToEnd, KeyKillToStart and KeyKillWord
+// (Ctrl+K, Ctrl+U and Ctrl+W through ProcessInput, which also maps Ctrl+A and
+// Ctrl+E to Home and End) delete larger spans. Clicking in the field places
+// the cursor, and text wider than the field scrolls to keep the cursor in
+// view. Enter or Escape ends editing. IsItemDeactivatedAfterEdit reports true
+// once when an edited field loses focus.
 func (ctx *Context) TextInput(label string, value *string, width int) bool {
 	display, id := ctx.GetID(label)
 	text := ""
@@ -479,9 +487,17 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 	}
 	bounds := ctx.AllocateRect(totalW, 1)
 	fieldRect := Rect{X: bounds.X, Y: bounds.Y, W: fieldW, H: 1}
+	inner := fieldRect.Inset(1, 0)
+	visW := max(1, inner.W)
 
 	ctx.registerFocusable(id)
 	recordWidget(ctx, id, bounds)
+
+	runes := []rune(text)
+	curID := hashString(id, "##cursor")
+	offID := hashString(id, "##offset")
+	cur := max(0, min(len(runes), ctx.Storage.Int(curID, len(runes))))
+	off := max(0, min(cur, ctx.Storage.Int(offID, 0)))
 
 	if ctx.isMouseInRect(fieldRect) {
 		if ctx.Active == 0 || ctx.Active == id {
@@ -490,6 +506,18 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 				ctx.Active = id
 				ctx.Focus = id
 			}
+		}
+	}
+	if ctx.Active == id && (ctx.Input.MousePressed || ctx.Input.MouseDown) {
+		// Place the cursor at the rune under the mouse.
+		target := ctx.Input.MouseX - inner.X
+		cur = off
+		for x := 0; cur < len(runes); cur++ {
+			w := runeCells(runes[cur])
+			if x+w > target {
+				break
+			}
+			x += w
 		}
 	}
 
@@ -501,49 +529,149 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 			ctx.editingText = false
 		} else {
 			ctx.editingText = true
-			if ctx.Input.KeyPressed(KeyBackspace) && len(text) > 0 {
-				_, size := utf8.DecodeLastRuneInString(text)
-				text = text[:len(text)-size]
-				changed = true
+			before := len(runes)
+			for _, k := range ctx.Input.Keys {
+				switch k {
+				case KeyLeft:
+					cur = max(0, cur-1)
+				case KeyRight:
+					cur = min(len(runes), cur+1)
+				case KeyHome:
+					cur = 0
+				case KeyEnd:
+					cur = len(runes)
+				case KeyBackspace:
+					if cur > 0 {
+						runes = append(runes[:cur-1], runes[cur:]...)
+						cur--
+					}
+				case KeyDelete:
+					if cur < len(runes) {
+						runes = append(runes[:cur], runes[cur+1:]...)
+					}
+				case KeyKillToEnd:
+					runes = runes[:cur]
+				case KeyKillToStart:
+					runes = runes[cur:]
+					cur = 0
+				case KeyKillWord:
+					start := cur
+					for start > 0 && runes[start-1] == ' ' {
+						start--
+					}
+					for start > 0 && runes[start-1] != ' ' {
+						start--
+					}
+					runes = append(runes[:start], runes[cur:]...)
+					cur = start
+				}
 			}
-			if ctx.Input.Text != "" {
-				text += ctx.Input.Text
+			changed = len(runes) != before
+			if ins := singleLine(ctx.Input.Text); len(ins) > 0 {
+				joined := make([]rune, 0, len(runes)+len(ins))
+				joined = append(joined, runes[:cur]...)
+				joined = append(joined, ins...)
+				runes = append(joined, runes[cur:]...)
+				cur += len(ins)
 				changed = true
 			}
 		}
 	}
 
 	if changed {
-		ctx.markEdited(id)
+		text = string(runes)
+		// A text edit is committed when the field loses focus, not per key.
+		ctx.editedThisFrame = id
+		ctx.textDirty = id
 		if value != nil {
 			*value = text
 		}
 	}
+	focused := ctx.Focus == id
+	if !focused && ctx.textDirty == id {
+		ctx.textDirty = 0
+		ctx.commitThisFrame = id
+	}
+
+	// Scroll horizontally so the cursor cell stays inside the field.
+	if !focused {
+		off = 0
+	}
+	off = min(off, cur)
+	for off < cur && cellsOf(runes[off:cur])+1 > visW {
+		off++
+	}
+	ctx.Storage.SetInt(curID, cur)
+	ctx.Storage.SetInt(offID, off)
 
 	style := ctx.Theme.Input
-	if ctx.Focus == id {
+	if focused {
 		style = ctx.Theme.InputFocus
 	} else if ctx.Hot == id {
 		style = ctx.Theme.Hover
 	}
-
 	ctx.DrawList.AddRect(fieldRect, style)
-	rendered := text
-	if ctx.Focus == id {
-		rendered += "▏"
+
+	end, used := off, 0
+	for end < len(runes) && used+runeCells(runes[end]) <= visW {
+		used += runeCells(runes[end])
+		end++
 	}
-	maxChars := max(1, fieldRect.W-2)
-	for displayWidth(rendered) > maxChars && len(rendered) > 0 {
-		_, size := utf8.DecodeRuneInString(rendered)
-		rendered = rendered[size:]
+	ctx.DrawList.AddText(inner, string(runes[off:end]), AlignLeft, style)
+
+	if focused {
+		// A block cursor: the cell under it is drawn in inverted colors.
+		under, cw := " ", 1
+		if cur < len(runes) {
+			under, cw = string(runes[cur]), max(1, runeCells(runes[cur]))
+		}
+		cell := Rect{X: inner.X + cellsOf(runes[off:cur]), Y: inner.Y, W: cw, H: 1}.Intersect(inner)
+		block, ink := style.FG, style.BG
+		block.A, ink.A = 255, 255
+		ctx.DrawList.AddRect(cell, WidgetStyle{BG: block})
+		ctx.DrawList.AddText(cell, under, AlignLeft, WidgetStyle{FG: ink})
 	}
-	ctx.DrawList.AddText(fieldRect.Inset(1, 0), rendered, AlignLeft, style)
 
 	if labelW > 0 {
 		lblRect := Rect{X: fieldRect.Right() + 1, Y: bounds.Y, W: labelW, H: 1}
 		ctx.DrawList.AddText(lblRect, display, AlignLeft, ctx.Theme.Text)
 	}
 	return changed
+}
+
+func runeCells(r rune) int {
+	return runewidth.RuneWidth(r)
+}
+
+func cellsOf(runes []rune) int {
+	n := 0
+	for _, r := range runes {
+		n += runeCells(r)
+	}
+	return n
+}
+
+// singleLine converts typed or pasted text to runes that fit a one-line field:
+// line breaks and tabs become spaces, other control characters are dropped.
+func singleLine(s string) []rune {
+	if s == "" {
+		return nil
+	}
+	out := make([]rune, 0, len(s))
+	prevCR := false
+	for _, r := range s {
+		switch {
+		case r == '\n' && prevCR:
+			// "\r\n" is one line break.
+		case r == '\n' || r == '\r' || r == '\t':
+			out = append(out, ' ')
+		case r < 0x20 || r == 0x7f:
+		default:
+			out = append(out, r)
+		}
+		prevCR = r == '\r'
+	}
+	return out
 }
 
 // Tooltip renders a floating overlay tooltip near the cursor when the immediately

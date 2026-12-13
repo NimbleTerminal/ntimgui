@@ -211,9 +211,9 @@ func TestWidgetsCheckboxRadioSliderTextInput(t *testing.T) {
 	ctx.BeginFrame()
 	ctx.EndFrame()
 
-	// Focus TextInput and type "-cow".
-	ctx.ProcessInput(tea.MouseClickMsg{X: inputRect.X + 1, Y: inputRect.Y, Button: tea.MouseLeft})
-	ctx.ProcessInput(tea.MouseReleaseMsg{X: inputRect.X + 1, Y: inputRect.Y, Button: tea.MouseLeft})
+	// Focus TextInput by clicking past its text (a click places the cursor) and type "-c".
+	ctx.ProcessInput(tea.MouseClickMsg{X: inputRect.X + 10, Y: inputRect.Y, Button: tea.MouseLeft})
+	ctx.ProcessInput(tea.MouseReleaseMsg{X: inputRect.X + 10, Y: inputRect.Y, Button: tea.MouseLeft})
 	ctx.ProcessInput(tea.KeyPressMsg{Code: '-', Text: "-"})
 	ctx.ProcessInput(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	ctx.BeginFrame()
