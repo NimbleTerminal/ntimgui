@@ -7,7 +7,7 @@ require (
 	charm.land/bubbletea/v2 v2.3.0
 	github.com/hajimehoshi/ebiten/v2 v2.10.7
 	nimbleterminal.dev/booba v0.14.0
-	nimbleterminal.dev/ntcanvas v0.3.0
+	nimbleterminal.dev/ntcanvas v0.3.1
 	nimbleterminal.dev/ntimgui v0.0.0
 	nimbleterminal.dev/ntpicture v0.3.1
 )

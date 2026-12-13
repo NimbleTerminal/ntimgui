@@ -42,13 +42,13 @@ Measured on one frame of a 44x46 panel of about 30 widgets (sliders, plots, a li
 | --- | --- | --- |
 | Build the frame (`BeginFrame` to `EndFrame`) | 39 allocations, 2.5 kB | 0 |
 | `RasterBackend.RenderOver` (540x864 px) | about 9,290 allocations, 51 kB, 1.7 ms | 0 allocations, 0.8 ms |
-| `GlyphBackend.Render` | about 4,260 allocations, 18 kB | about 3,610 allocations, 5 kB |
+| `GlyphBackend.Render` | about 4,260 allocations, 18 kB, 91 µs | 0 allocations, 25 µs |
 
 - Strings that widgets build every frame (`"[x] " + label`, formatted slider values, panel titles) are remembered per widget and reused while their inputs are unchanged. A frame allocates only for what changed.
 - Sparkline values are normalized into storage the draw list reuses each frame. `DrawCmd.Values` from `Commands()` is therefore valid until the next `Reset` or `BeginFrame`; `Snapshot()` still returns independent copies.
 - Backends walk the draw list in place instead of copying it, and the glyph backend no longer converts a rune to a new string per cell.
 - `RasterBackend` draws glyphs straight from the font mask instead of through a `font.Drawer` per rune, and fills rectangles a row at a time.
-- The remaining `GlyphBackend` allocations are inside ntcanvas, which copies the text of every cell written to a `GraphemeGrid`. Removing them needs a change in ntcanvas.
+- ntcanvas v0.3.1 no longer allocates for each cell written to a `GraphemeGrid`, which accounted for nearly all of the glyph backend's allocations.
 
 ### Fixed
 
@@ -61,7 +61,7 @@ Measured on one frame of a 44x46 panel of about 30 widgets (sliders, plots, a li
 
 ### Dependencies
 
-- Update Bubble Tea to v2.3.0, Booba to v0.14.0, Ebitengine to v2.10.7, ntcanvas to v0.3.0, and ntpicture to v0.3.1. Bubble Tea now supports `GOOS=js` upstream, so `wasm.work` no longer replaces it with a fork.
+- Update Bubble Tea to v2.3.0, Booba to v0.14.0, Ebitengine to v2.10.7, ntcanvas to v0.3.1, and ntpicture to v0.3.1. Bubble Tea now supports `GOOS=js` upstream, so `wasm.work` no longer replaces it with a fork.
 
 ## 0.3.0 (2026-11-18)
 

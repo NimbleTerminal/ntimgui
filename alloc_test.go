@@ -139,15 +139,9 @@ func TestSteadyFrameDoesNotAllocate(t *testing.T) {
 	if n := testing.AllocsPerRun(20, func() { raster.RenderOver(img, u.ctx.DrawList) }); n != 0 {
 		t.Errorf("RasterBackend.RenderOver allocates %v times, want 0", n)
 	}
-	// ntcanvas copies the text of every cell it is given, and a cell under a
-	// widget is written more than once (panel fill, then the widget), so the
-	// glyph backend cannot reach zero from here. Guard against ntimgui adding
-	// to it: at most two allocations per grid cell.
-	n := testing.AllocsPerRun(20, func() { glyph.Render(u.ctx.DrawList) })
-	if limit := float64(2 * 60 * 48); n > limit {
-		t.Errorf("GlyphBackend.Render allocates %v times, want at most two per cell (%v)", n, limit)
+	if n := testing.AllocsPerRun(20, func() { glyph.Render(u.ctx.DrawList) }); n != 0 {
+		t.Errorf("GlyphBackend.Render allocates %v times, want 0", n)
 	}
-	t.Logf("GlyphBackend.Render: %v allocations per frame", n)
 }
 
 func TestFrameAllocatesOnlyWhenSomethingChanges(t *testing.T) {

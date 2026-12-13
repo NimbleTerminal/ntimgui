@@ -7,7 +7,7 @@ require (
 	github.com/hajimehoshi/ebiten/v2 v2.10.7
 	github.com/mattn/go-runewidth v0.0.33
 	golang.org/x/image v0.49.0
-	nimbleterminal.dev/ntcanvas v0.3.0
+	nimbleterminal.dev/ntcanvas v0.3.1
 )
 
 require (

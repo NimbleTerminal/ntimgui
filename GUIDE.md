@@ -542,7 +542,8 @@ selection) and otherwise move focus, so a D-pad alone reaches every widget.
 ## 10. Performance
 
 A frame whose widgets and values did not change allocates nothing while it is built,
-and `RasterBackend.RenderOver` allocates nothing while it draws. Two things to know:
+and neither `GlyphBackend.Render` nor `RasterBackend.RenderOver` allocates while it
+draws. Two things to know:
 
 - Labels built with `fmt.Sprintf` in your own code allocate in your code. `ui.Text(format, args...)` formats only when its arguments change.
 - `DrawCmd.Values` returned by `DrawList.Commands()` is valid until the next `BeginFrame`. Use `Snapshot()` to keep a frame longer.

@@ -200,9 +200,13 @@ func drawGlyphBox(grid *ntcanvas.GraphemeGrid, bounds, clip Rect, border BorderS
 	if title != "" && bounds.W > 4 {
 		titleStyle := cellStyle
 		titleStyle.Attributes |= ntcanvas.Bold
-		label := " " + title + " "
+		// " title " drawn in three parts, so no string is built per frame.
 		titleRect := Rect{X: x0 + 1, Y: y0, W: bounds.W - 2, H: 1}
-		drawGlyphText(grid, titleRect, clip, label, AlignLeft, titleStyle)
+		drawGlyphText(grid, titleRect, clip, " ", AlignLeft, titleStyle)
+		drawGlyphText(grid, Rect{X: x0 + 2, Y: y0, W: bounds.W - 3, H: 1}, clip, title, AlignLeft, titleStyle)
+		if after := x0 + 2 + displayWidth(title); after < titleRect.Right() {
+			drawGlyphText(grid, Rect{X: after, Y: y0, W: 1, H: 1}, clip, " ", AlignLeft, titleStyle)
+		}
 	}
 }
 
