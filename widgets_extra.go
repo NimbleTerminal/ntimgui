@@ -181,8 +181,10 @@ func (ctx *Context) ListBox(label string, selected *int, items []string, heightR
 	innerH := max(1, bounds.H-2)
 	scroll := ctx.Storage.Int(scrollID, 0)
 
-	if bounds.Contains(ctx.Input.MouseX, ctx.Input.MouseY) && ctx.Input.WheelY != 0 {
+	// A list that can scroll takes the wheel, so an enclosing panel does not.
+	if len(items) > innerH && ctx.Input.WheelY != 0 && !ctx.wheelUsed && ctx.isMouseInRect(bounds) {
 		scroll += ctx.Input.WheelY
+		ctx.wheelUsed = true
 	}
 	if ctx.Focus == id && len(items) > 0 {
 		if ctx.Input.KeyPressed(KeyUp) && cur > 0 {
@@ -194,6 +196,7 @@ func (ctx *Context) ListBox(label string, selected *int, items []string, heightR
 				scroll = cur
 			}
 			ctx.Storage.SetInt(scrollID, scroll)
+			ctx.markEdited(id)
 			ctx.drawListBoxContents(bounds, display, items, cur, scroll, id)
 			return true
 		}
@@ -206,6 +209,7 @@ func (ctx *Context) ListBox(label string, selected *int, items []string, heightR
 				scroll = cur - innerH + 1
 			}
 			ctx.Storage.SetInt(scrollID, scroll)
+			ctx.markEdited(id)
 			ctx.drawListBoxContents(bounds, display, items, cur, scroll, id)
 			return true
 		}
@@ -242,8 +246,11 @@ func (ctx *Context) ListBox(label string, selected *int, items []string, heightR
 		}
 	}
 
-	if changed && selected != nil {
-		*selected = cur
+	if changed {
+		ctx.markEdited(id)
+		if selected != nil {
+			*selected = cur
+		}
 	}
 	ctx.drawListBoxContents(bounds, display, items, cur, scroll, id)
 	return changed

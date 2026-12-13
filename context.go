@@ -44,6 +44,7 @@ type Context struct {
 	idStack          []ID
 	layoutStack      []LayoutScope
 	panelStack       []panelFrame
+	childStack       []childFrame
 	hitRegions       []Rect
 	focusOrder       []ID
 	editingText      bool
@@ -54,6 +55,14 @@ type Context struct {
 	editedThisFrame ID   // widget whose value changed this frame
 	commitThisFrame ID   // widget forcing IsItemDeactivatedAfterEdit this frame
 	staticHovered   bool // mouse is over the last non-interactive widget
+
+	// Scrolling.
+	wheelUsed   bool // a scroll region or list consumed this frame's wheel
+	pageKeyUsed bool // a scroll region consumed this frame's PageUp/PageDown
+	focusIndex  int  // index in focusOrder of the focused widget, or -1
+	focusRect   Rect // rectangle of the focused widget this frame
+	revealFocus bool // focus moved by keyboard last frame; scroll it into view
+	focusByKey  bool // set at EndFrame to request revealFocus next frame
 }
 
 // New constructs a new immediate-mode UI Context.
@@ -103,6 +112,13 @@ func (ctx *Context) BeginFrame() {
 	ctx.editedThisFrame = 0
 	ctx.commitThisFrame = 0
 	ctx.staticHovered = false
+	ctx.wheelUsed = false
+	ctx.pageKeyUsed = false
+	ctx.focusIndex = -1
+	ctx.focusRect = Rect{}
+	ctx.revealFocus = ctx.focusByKey
+	ctx.focusByKey = false
+	ctx.childStack = ctx.childStack[:0]
 	ctx.idStack = append(ctx.idStack[:0], ID(fnvOffset64))
 	ctx.layoutStack = ctx.layoutStack[:0]
 	ctx.panelStack = ctx.panelStack[:0]
@@ -122,13 +138,18 @@ func (ctx *Context) EndFrame() {
 	}
 	ctx.inFrame = false
 
-	// Close any unclosed panels gracefully.
+	// Close any unclosed child regions and panels gracefully.
+	for len(ctx.childStack) > 0 {
+		ctx.EndChild()
+	}
 	for len(ctx.panelStack) > 0 {
 		ctx.EndPanel()
 	}
 
 	// Handle Tab / Shift+Tab focus cycling across focusable widgets declared this frame.
 	if len(ctx.focusOrder) > 0 {
+		before := ctx.Focus
+		defer func() { ctx.focusByKey = ctx.focusByKey || ctx.Focus != before && ctx.Focus != 0 }()
 		if ctx.Input.KeyPressed(KeyTab) {
 			idx := slices.Index(ctx.focusOrder, ctx.Focus)
 			if idx < 0 || idx+1 >= len(ctx.focusOrder) {
@@ -301,6 +322,9 @@ func (ctx *Context) markEdited(id ID) {
 }
 
 func (ctx *Context) registerFocusable(id ID) {
+	if id == ctx.Focus {
+		ctx.focusIndex = len(ctx.focusOrder)
+	}
 	ctx.focusOrder = append(ctx.focusOrder, id)
 }
 

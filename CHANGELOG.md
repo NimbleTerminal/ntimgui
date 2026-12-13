@@ -7,6 +7,14 @@
 - `IsItemActivated`, `IsItemDeactivated`, `IsItemEdited`, and `IsItemDeactivatedAfterEdit`, so a host can render cheaply while a slider is dragged and settle once on release without inspecting `ctx.Active`.
 - `Label`, `LabelMuted`, `Text`, `Separator`, `ProgressBar`, `KeyValue`, `TableRow`, and the plots now set `LastWidgetRect` and support `IsItemHovered` and `Tooltip`. Hovering them does not capture the mouse.
 
+- `BeginChild` / `EndChild` scrollable child regions, with `WithChildBorder` and `WithChildSpacing`.
+- Scrollable panels and child regions show a one-cell scrollbar when their content overflows. They scroll with the mouse wheel, `PageUp`/`PageDown` (new `KeyPageUp` and `KeyPageDown` key codes), by dragging the scrollbar, and automatically to keep a widget focused with Tab in view.
+
+### Changed
+
+- Panel scroll offsets are clamped in the frame they change, so a panel can no longer be scrolled past its content for a frame.
+- The mouse wheel goes to the innermost region that can scroll. A `ListBox` with more items than rows takes the wheel, so its enclosing panel no longer scrolls with it. A panel whose content fits ignores the wheel.
+
 ### Fixed
 
 - A multi-row widget such as `ListBox` no longer leaks its row height into the vertical advance of the widgets after it. Mixed-height `SameLine` rows still advance by the tallest widget in the row.

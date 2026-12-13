@@ -18,6 +18,9 @@ func recordWidget(ctx *Context, id ID, bounds Rect) {
 	ctx.LastWidgetID = id
 	ctx.LastWidgetRect = bounds
 	ctx.staticHovered = false
+	if id == ctx.Focus {
+		ctx.focusRect = bounds
+	}
 }
 
 // recordStatic records a non-interactive widget so that LastWidgetRect,

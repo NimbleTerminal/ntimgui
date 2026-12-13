@@ -24,6 +24,8 @@ const (
 	KeyEnd
 	KeyBackspace
 	KeyDelete
+	KeyPageUp
+	KeyPageDown
 )
 
 // InputState holds both continuous cursor state and per-frame edge events.
@@ -174,6 +176,10 @@ func (ctx *Context) ProcessInput(msg tea.Msg) bool {
 			ctx.Input.Keys = append(ctx.Input.Keys, KeyBackspace)
 		case tea.KeyDelete:
 			ctx.Input.Keys = append(ctx.Input.Keys, KeyDelete)
+		case tea.KeyPgUp:
+			ctx.Input.Keys = append(ctx.Input.Keys, KeyPageUp)
+		case tea.KeyPgDown:
+			ctx.Input.Keys = append(ctx.Input.Keys, KeyPageDown)
 		default:
 			if m.Text != "" {
 				ctx.Input.Text += m.Text

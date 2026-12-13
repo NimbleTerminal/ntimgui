@@ -52,13 +52,13 @@ func WithPanelSpacing(spacingY int) PanelOption {
 }
 
 type panelFrame struct {
-	id         ID
-	bounds     Rect
-	inner      Rect
-	open       bool
-	scrollable bool
-	scrollY    int
-	prevLayer  Layer
+	id        ID
+	bounds    Rect
+	inner     Rect
+	open      bool
+	region    scrollRegion
+	prevLayer Layer
+	children  int // len(childStack) at BeginPanel
 }
 
 // BeginPanel starts a floating HUD panel or window at bounds.
@@ -165,37 +165,29 @@ func (ctx *Context) BeginPanel(title string, bounds Rect, opts ...PanelOption) b
 			inner:     Rect{},
 			open:      false,
 			prevLayer: prevLayer,
+			children:  len(ctx.childStack),
 		})
 		return false
 	}
 
 	ctx.hitRegions = append(ctx.hitRegions, panelRect)
 
-	scrollY := ctx.Storage.Int(scrollID, 0)
-	if cfg.Scrollable && panelRect.Contains(ctx.Input.MouseX, ctx.Input.MouseY) && ctx.Input.WheelY != 0 {
-		scrollY = max(0, scrollY+ctx.Input.WheelY)
-		ctx.Storage.SetInt(scrollID, scrollY)
-	}
-
 	ctx.DrawList.PushClipRectUnclipped(ctx.Bounds().Intersect(panelRect))
 	ctx.DrawList.AddBox(panelRect, ctx.Theme.PanelBorder, headerLabel, ctx.Theme.Panel)
 
+	// The scrollbar sits on the right border, beside the padded content.
 	inner := panelRect.Inset(max(1, cfg.PaddingX), max(1, cfg.PaddingY))
-	ctx.DrawList.PushClipRect(inner)
-
-	layoutBounds := inner
-	layoutBounds.Y -= scrollY
-	layoutBounds.H += scrollY
-	ctx.PushLayout(layoutBounds, FlowVertical, 1, cfg.SpacingY)
+	bar := Rect{X: panelRect.Right() - 1, Y: inner.Y, W: 1, H: inner.H}
+	region := ctx.beginScrollRegion(scrollID, panelRect, inner, bar, cfg.Scrollable, cfg.SpacingY)
 
 	ctx.panelStack = append(ctx.panelStack, panelFrame{
-		id:         id,
-		bounds:     panelRect,
-		inner:      inner,
-		open:       true,
-		scrollable: cfg.Scrollable,
-		scrollY:    scrollY,
-		prevLayer:  prevLayer,
+		id:        id,
+		bounds:    panelRect,
+		inner:     inner,
+		open:      true,
+		region:    region,
+		prevLayer: prevLayer,
+		children:  len(ctx.childStack),
 	})
 	return true
 }
@@ -208,15 +200,14 @@ func (ctx *Context) EndPanel() {
 	pf := ctx.panelStack[len(ctx.panelStack)-1]
 	ctx.panelStack = ctx.panelStack[:len(ctx.panelStack)-1]
 
-	child := ctx.PopLayout()
+	// Child regions opened inside this panel and left unclosed end with it.
+	for len(ctx.childStack) > pf.children {
+		ctx.EndChild()
+	}
 	if pf.open {
-		contentH := (child.MaxY - child.Bounds.Y)
-		maxScroll := max(0, contentH-pf.inner.H)
-		if pf.scrollY > maxScroll {
-			scrollID := hashString(pf.id, "##scroll")
-			ctx.Storage.SetInt(scrollID, maxScroll)
-		}
-		ctx.DrawList.PopClipRect() // inner clip
+		ctx.endScrollRegion(pf.region) // pops the layout and the inner clip
+	} else {
+		ctx.PopLayout()
 	}
 	ctx.DrawList.PopClipRect() // panel clip
 	ctx.PopID()
