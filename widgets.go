@@ -3,7 +3,6 @@
 package ntimgui
 
 import (
-	"fmt"
 	"math"
 
 	"github.com/mattn/go-runewidth"
@@ -51,7 +50,10 @@ func (ctx *Context) LabelStyled(text string, style WidgetStyle) {
 
 // Text formats and renders static text at the current layout cursor.
 func (ctx *Context) Text(format string, args ...any) {
-	ctx.Label(fmt.Sprintf(format, args...))
+	// Keyed by format and position: Text has no label to identify it.
+	cur := ctx.currentLayout().Cursor
+	id := hashInt(hashString(ctx.currentSeed(), format), cur.Y<<16^cur.X)
+	ctx.Label(ctx.sprintf(id, slotText, format, args))
 }
 
 // Separator draws a horizontal dividing line across the available layout width.
@@ -114,7 +116,7 @@ func (ctx *Context) ButtonSized(label string, width, height int) bool {
 		ctx.DrawList.AddText(textRect, display, AlignCenter, style)
 	} else {
 		ctx.DrawList.AddRect(bounds, style)
-		ctx.DrawList.AddText(bounds, "[ "+display+" ]", AlignCenter, style)
+		ctx.DrawList.AddText(bounds, ctx.cat(id, slotText, "[ ", display, " ]"), AlignCenter, style)
 	}
 
 	return clicked
@@ -175,7 +177,7 @@ func (ctx *Context) Checkbox(label string, checked *bool) bool {
 	if style.BG.A > 0 {
 		ctx.DrawList.AddRect(bounds, style)
 	}
-	ctx.DrawList.AddText(bounds, mark+display, AlignLeft, style)
+	ctx.DrawList.AddText(bounds, ctx.cat(id, slotText, mark, display, ""), AlignLeft, style)
 	return changed
 }
 
@@ -234,7 +236,7 @@ func (ctx *Context) Toggle(label string, value *bool) bool {
 	if style.BG.A > 0 {
 		ctx.DrawList.AddRect(bounds, style)
 	}
-	ctx.DrawList.AddText(bounds, pill+display, AlignLeft, style)
+	ctx.DrawList.AddText(bounds, ctx.cat(id, slotText, pill, display, ""), AlignLeft, style)
 	return changed
 }
 
@@ -283,7 +285,7 @@ func (ctx *Context) RadioButton(label string, active bool) bool {
 	if style.BG.A > 0 {
 		ctx.DrawList.AddRect(bounds, style)
 	}
-	ctx.DrawList.AddText(bounds, prefix+display, AlignLeft, style)
+	ctx.DrawList.AddText(bounds, ctx.cat(id, slotText, prefix, display, ""), AlignLeft, style)
 	return clicked
 }
 
@@ -405,7 +407,7 @@ func (ctx *Context) slider(label string, value *float64, minVal, maxVal float64,
 	}
 
 	frac := (val - minVal) / (maxVal - minVal)
-	valText := fmt.Sprintf(format, val)
+	valText := ctx.formatFloat(id, slotValue, format, val)
 	style := ctx.widgetStyleFor(id)
 	ctx.DrawList.AddGauge(trackRect, frac, true, valText, style)
 
@@ -442,7 +444,8 @@ func (ctx *Context) ProgressBar(fraction float64, width int, overlay string) {
 	bounds := ctx.AllocateRect(width, 1)
 	recordStatic(ctx, bounds)
 	if overlay == "" {
-		overlay = fmt.Sprintf("%d%%", int(math.Round(max(0, min(1, fraction))*100)))
+		id := hashInt(hashString(ctx.currentSeed(), "##progress"), bounds.Y<<16^bounds.X)
+		overlay = ctx.formatFloat(id, slotValue, "%.0f%%", math.Round(max(0, min(1, fraction))*100))
 	}
 	ctx.DrawList.AddGauge(bounds, fraction, false, overlay, ctx.Theme.Normal)
 }
@@ -487,7 +490,7 @@ func (ctx *Context) CollapsingHeader(label string, defaultOpen bool) bool {
 	}
 	style := ctx.widgetStyleFor(id)
 	ctx.DrawList.AddRect(bounds, style)
-	ctx.DrawList.AddText(bounds, arrow+display, AlignLeft, style)
+	ctx.DrawList.AddText(bounds, ctx.cat(id, slotText, arrow, display, ""), AlignLeft, style)
 	return open
 }
 
@@ -650,7 +653,11 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 		used += runeCells(runes[end])
 		end++
 	}
-	ctx.DrawList.AddText(inner, string(runes[off:end]), AlignLeft, style)
+	shown := text
+	if off > 0 || end < len(runes) {
+		shown = string(runes[off:end])
+	}
+	ctx.DrawList.AddText(inner, shown, AlignLeft, style)
 
 	if focused {
 		// A block cursor: the cell under it is drawn in inverted colors.

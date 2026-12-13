@@ -34,6 +34,22 @@
 - Panel scroll offsets are clamped in the frame they change, so a panel can no longer be scrolled past its content for a frame.
 - The mouse wheel goes to the innermost region that can scroll. A `ListBox` with more items than rows takes the wheel, so its enclosing panel no longer scrolls with it. A panel whose content fits ignores the wheel.
 
+### Performance
+
+Measured on one frame of a 44x46 panel of about 30 widgets (sliders, plots, a list, a tree, text) in steady state, with `go test -bench Frame`:
+
+| Per frame | v0.3.0 | Now |
+| --- | --- | --- |
+| Build the frame (`BeginFrame` to `EndFrame`) | 40 allocations, 2,464 B | 0 |
+| `RasterBackend.RenderOver` | 1 allocation, about 9.5 kB | 0 |
+| `GlyphBackend.Render` | about 4,260 allocations | about 3,610 |
+
+- Strings that widgets build every frame (`"[x] " + label`, formatted slider values, panel titles) are remembered per widget and reused while their inputs are unchanged. A frame allocates only for what changed.
+- Sparkline values are normalized into storage the draw list reuses each frame. `DrawCmd.Values` from `Commands()` is therefore valid until the next `Reset` or `BeginFrame`; `Snapshot()` still returns independent copies.
+- Backends walk the draw list in place instead of copying it, and the glyph backend no longer converts a rune to a new string per cell.
+- `RasterBackend` fills rectangles a row at a time, roughly halving render time for the benchmark panel.
+- The remaining `GlyphBackend` allocations are inside ntcanvas, which copies the text of every cell written to a `GraphemeGrid`. Removing them needs a change in ntcanvas.
+
 ### Fixed
 
 - A multi-row widget such as `ListBox` no longer leaks its row height into the vertical advance of the widgets after it. Mixed-height `SameLine` rows still advance by the tallest widget in the row.

@@ -60,19 +60,19 @@ func (ctx *Context) TabBar(label string, active *int, tabs []string) bool {
 			// The selected tab keeps its Active colors, so mark focus in the text.
 			style = ctx.Theme.Active
 			style.Underline = true
-			text = "▸[" + display + "]"
+			text = ctx.cat(id, slotAlt, "▸[", display, "]")
 		case i == cur:
 			style = ctx.Theme.Active
-			text = "▸ " + display + " "
+			text = ctx.cat(id, slotText, "▸ ", display, " ")
 		case ctx.Hot == id:
 			style = ctx.Theme.Hover
-			text = "  " + display + " "
+			text = ctx.cat(id, slotText, "  ", display, " ")
 		case ctx.Focus == id:
 			style = ctx.Theme.Focus
-			text = "  " + display + " "
+			text = ctx.cat(id, slotText, "  ", display, " ")
 		default:
 			style = ctx.Theme.Normal
-			text = "  " + display + " "
+			text = ctx.cat(id, slotText, "  ", display, " ")
 		}
 		ctx.DrawList.AddRect(bounds, style)
 		ctx.DrawList.AddText(bounds, text, AlignCenter, style)
@@ -156,7 +156,7 @@ func (ctx *Context) Combo(label string, selected *int, items []string) bool {
 
 	style := ctx.widgetStyleFor(id)
 	ctx.DrawList.AddRect(boxRect, style)
-	ctx.DrawList.AddText(boxRect, fmt.Sprintf("◂ %s ▸", items[idx]), AlignCenter, style)
+	ctx.DrawList.AddText(boxRect, ctx.cat(id, slotValue, "◂ ", items[idx], " ▸"), AlignCenter, style)
 
 	if labelW > 0 {
 		lblRect := Rect{X: boxRect.Right() + 1, Y: bounds.Y, W: labelW, H: 1}
@@ -289,7 +289,7 @@ func (ctx *Context) drawListBoxContents(bounds Rect, title string, items []strin
 			st = ctx.Theme.Hover
 			ctx.DrawList.AddRect(rowRect, st)
 		}
-		ctx.DrawList.AddText(rowRect, prefix+items[idx], AlignLeft, st)
+		ctx.DrawList.AddText(rowRect, ctx.cat(itemID, slotText, prefix, items[idx], ""), AlignLeft, st)
 	}
 	ctx.DrawList.PopClipRect()
 }
@@ -340,7 +340,7 @@ func (ctx *Context) TreeNode(label string, defaultOpen bool) bool {
 		st = ctx.Theme.Focus
 		ctx.DrawList.AddRect(bounds, st)
 	}
-	ctx.DrawList.AddText(bounds, arrow+display, AlignLeft, st)
+	ctx.DrawList.AddText(bounds, ctx.cat(id, slotText, arrow, display, ""), AlignLeft, st)
 
 	if open {
 		ctx.PushID(label)
@@ -377,9 +377,10 @@ func (ctx *Context) plotSeries(label string, values []float64, width, height int
 		overlay = display
 	}
 
-	norm := make([]float64, len(values))
+	minV, span := 0.0, 1.0
 	if len(values) > 0 {
-		minV, maxV := values[0], values[0]
+		maxV := values[0]
+		minV = values[0]
 		for _, v := range values[1:] {
 			if v < minV {
 				minV = v
@@ -388,24 +389,22 @@ func (ctx *Context) plotSeries(label string, values []float64, width, height int
 				maxV = v
 			}
 		}
-		span := maxV - minV
+		span = maxV - minV
 		if span <= 1e-9 {
 			span = 1
-		}
-		for i, v := range values {
-			norm[i] = (v - minV) / span
 		}
 	}
 
 	bounds := ctx.AllocateRect(width, height)
 	recordStatic(ctx, bounds)
-	ctx.DrawList.AddSparkline(bounds, norm, histogram, overlay, ctx.Theme.Normal)
+	// Normalized straight into the draw list's per-frame storage.
+	ctx.DrawList.addSparkline(bounds, values, minV, span, histogram, overlay, ctx.Theme.Normal)
 }
 
 // ColorEdit renders an inline RGB color editor with a live color swatch and
 // returns true when R, G, or B is modified.
 func (ctx *Context) ColorEdit(label string, col *RGBA) bool {
-	display, _ := ParseLabel(label)
+	display, id := ctx.GetID(label)
 	c := RGB(128, 128, 128)
 	if col != nil {
 		c = *col
@@ -420,7 +419,15 @@ func (ctx *Context) ColorEdit(label string, col *RGBA) bool {
 	swatchBounds := ctx.AllocateRect(4, 1)
 	ctx.DrawList.AddRect(swatchBounds, swatchStyle)
 	ctx.DrawList.AddText(swatchBounds, "████", AlignCenter, swatchStyle)
-	ctx.Label(fmt.Sprintf("%s #%02X%02X%02X", display, c.R, c.G, c.B))
+	// The hex text is rebuilt only when the color or label changes.
+	hexKey := strKey{id: id, slot: slotValue}
+	rgb := float64(uint32(c.R)<<16 | uint32(c.G)<<8 | uint32(c.B))
+	hex, ok := ctx.cacheGet(hexKey)
+	if !ok || hex.a != display || hex.f != rgb {
+		hex = strVal{a: display, f: rgb, out: fmt.Sprintf("%s #%02X%02X%02X", display, c.R, c.G, c.B)}
+		ctx.cachePut(hexKey, hex)
+	}
+	ctx.Label(hex.out)
 	ctx.EndHorizontal()
 
 	r, g, b := int(c.R), int(c.G), int(c.B)

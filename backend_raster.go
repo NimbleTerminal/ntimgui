@@ -85,26 +85,32 @@ func (b *RasterBackend) RenderOver(dst draw.Image, dl *DrawList) {
 		return
 	}
 	dstBounds := dst.Bounds()
-	for _, cmd := range dl.Commands() {
-		pxBounds := cmd.Bounds.Scaled(b.cellW, b.cellH)
-		pxClip := cmd.Clip.Scaled(b.cellW, b.cellH).Intersect(dstBounds)
-		if pxClip.Empty() || pxBounds.Intersect(pxClip).Empty() {
-			continue
+	for l := range dl.layers {
+		for i := range dl.layers[l] {
+			b.renderCmd(dst, dstBounds, &dl.layers[l][i])
 		}
-		switch cmd.Kind {
-		case CmdRect:
-			fillRectAlpha(dst, pxBounds.Intersect(pxClip), cmd.Style.BG)
-		case CmdBox:
-			b.drawRasterBox(dst, pxBounds, pxClip, cmd.Border, cmd.Text, cmd.Style)
-		case CmdText:
-			b.drawRasterText(dst, pxBounds, pxClip, cmd.Text, cmd.Align, cmd.Style.FG)
-		case CmdLine:
-			b.drawRasterLine(dst, pxBounds, pxClip, cmd.Style)
-		case CmdGauge:
-			b.drawRasterGauge(dst, pxBounds, pxClip, cmd.Fraction, cmd.ShowThumb, cmd.Text, cmd.Style)
-		case CmdSparkline:
-			b.drawRasterSparkline(dst, pxBounds, pxClip, cmd.Values, cmd.Histogram, cmd.Text, cmd.Style)
-		}
+	}
+}
+
+func (b *RasterBackend) renderCmd(dst draw.Image, dstBounds image.Rectangle, cmd *DrawCmd) {
+	pxBounds := cmd.Bounds.Scaled(b.cellW, b.cellH)
+	pxClip := cmd.Clip.Scaled(b.cellW, b.cellH).Intersect(dstBounds)
+	if pxClip.Empty() || pxBounds.Intersect(pxClip).Empty() {
+		return
+	}
+	switch cmd.Kind {
+	case CmdRect:
+		fillRectAlpha(dst, pxBounds.Intersect(pxClip), cmd.Style.BG)
+	case CmdBox:
+		b.drawRasterBox(dst, pxBounds, pxClip, cmd.Border, cmd.Text, cmd.Style)
+	case CmdText:
+		b.drawRasterText(dst, pxBounds, pxClip, cmd.Text, cmd.Align, cmd.Style.FG)
+	case CmdLine:
+		b.drawRasterLine(dst, pxBounds, pxClip, cmd.Style)
+	case CmdGauge:
+		b.drawRasterGauge(dst, pxBounds, pxClip, cmd.Fraction, cmd.ShowThumb, cmd.Text, cmd.Style)
+	case CmdSparkline:
+		b.drawRasterSparkline(dst, pxBounds, pxClip, cmd.Values, cmd.Histogram, cmd.Text, cmd.Style)
 	}
 }
 
@@ -146,9 +152,27 @@ func fillRectAlpha(dst draw.Image, r image.Rectangle, c RGBA) {
 	}
 	if rgba, ok := dst.(*image.RGBA); ok {
 		r = r.Intersect(rgba.Bounds())
+		if r.Empty() {
+			return
+		}
+		// Same arithmetic as blendPixel, one row slice at a time.
+		sa := uint32(c.A)
+		invA := 255 - sa
+		pr, pg, pb := uint32(c.R)*sa, uint32(c.G)*sa, uint32(c.B)*sa
 		for y := r.Min.Y; y < r.Max.Y; y++ {
-			for x := r.Min.X; x < r.Max.X; x++ {
-				blendPixel(rgba, x, y, c)
+			off := rgba.PixOffset(r.Min.X, y)
+			row := rgba.Pix[off : off+4*r.Dx() : off+4*r.Dx()]
+			if sa == 255 {
+				for i := 0; i < len(row); i += 4 {
+					row[i+0], row[i+1], row[i+2], row[i+3] = c.R, c.G, c.B, 255
+				}
+				continue
+			}
+			for i := 0; i < len(row); i += 4 {
+				row[i+0] = uint8((pr + uint32(row[i+0])*invA) / 255)
+				row[i+1] = uint8((pg + uint32(row[i+1])*invA) / 255)
+				row[i+2] = uint8((pb + uint32(row[i+2])*invA) / 255)
+				row[i+3] = uint8(sa + (uint32(row[i+3])*invA)/255)
 			}
 		}
 		return

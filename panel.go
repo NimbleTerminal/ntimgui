@@ -65,7 +65,9 @@ type panelFrame struct {
 // It returns true when the panel is open and its child widgets should be evaluated.
 // Callers must always pair BeginPanel with a matching EndPanel call.
 func (ctx *Context) BeginPanel(title string, bounds Rect, opts ...PanelOption) bool {
-	cfg := PanelConfig{
+	// Options take a pointer; pointing them at Context-owned scratch keeps
+	// the config off the heap.
+	ctx.panelCfg = PanelConfig{
 		Collapsible: true,
 		Draggable:   true,
 		Scrollable:  true,
@@ -75,9 +77,10 @@ func (ctx *Context) BeginPanel(title string, bounds Rect, opts ...PanelOption) b
 	}
 	for _, opt := range opts {
 		if opt != nil {
-			opt(&cfg)
+			opt(&ctx.panelCfg)
 		}
 	}
+	cfg := ctx.panelCfg
 
 	displayTitle, id := ctx.GetID(title)
 	openID := hashString(id, "##open")
@@ -147,9 +150,9 @@ func (ctx *Context) BeginPanel(title string, bounds Rect, opts ...PanelOption) b
 	headerLabel := displayTitle
 	if cfg.Collapsible {
 		if open {
-			headerLabel = "▾ " + displayTitle
+			headerLabel = ctx.cat(id, slotText, "▾ ", displayTitle, "")
 		} else {
-			headerLabel = "▸ " + displayTitle
+			headerLabel = ctx.cat(id, slotText, "▸ ", displayTitle, "")
 		}
 	}
 

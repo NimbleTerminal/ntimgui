@@ -28,6 +28,37 @@ func borderRunes(style BorderStyle) borderChars {
 	}
 }
 
+// asciiStrings and symbolStrings hold one-rune strings for ASCII and for
+// U+2500..U+27BF (box drawing, block elements, geometric shapes, dingbats), so
+// drawing text, borders and bars does not convert a rune to a new string for
+// every cell.
+const symbolBase, symbolEnd = 0x2500, 0x27C0
+
+var (
+	asciiStrings = func() (t [128]string) {
+		for i := range t {
+			t[i] = string(rune(i))
+		}
+		return t
+	}()
+	symbolStrings = func() (t [symbolEnd - symbolBase]string) {
+		for i := range t {
+			t[i] = string(rune(symbolBase + i))
+		}
+		return t
+	}()
+)
+
+func runeStr(r rune) string {
+	switch {
+	case r >= 0 && r < 128:
+		return asciiStrings[r]
+	case r >= symbolBase && r < symbolEnd:
+		return symbolStrings[r-symbolBase]
+	}
+	return string(r)
+}
+
 var eighthBlocks = [9]rune{' ', '▏', '▎', '▍', '▌', '▋', '▊', '▉', '█'}
 
 // GlyphBackend translates a backend-agnostic DrawList into terminal cells on an
@@ -87,25 +118,31 @@ func RenderToGraphemeGrid(grid *ntcanvas.GraphemeGrid, dl *DrawList) {
 	gb := grid.Bounds()
 	gridRect := Rect{X: gb.Min.X, Y: gb.Min.Y, W: gb.Dx(), H: gb.Dy()}
 
-	for _, cmd := range dl.Commands() {
-		clip := cmd.Clip.Intersect(gridRect)
-		if clip.Empty() {
-			continue
+	for l := range dl.layers {
+		for i := range dl.layers[l] {
+			renderGlyphCmd(grid, gridRect, &dl.layers[l][i])
 		}
-		switch cmd.Kind {
-		case CmdRect:
-			drawGlyphRect(grid, cmd.Bounds, clip, cmd.Style.CellStyle())
-		case CmdBox:
-			drawGlyphBox(grid, cmd.Bounds, clip, cmd.Border, cmd.Text, cmd.Style)
-		case CmdText:
-			drawGlyphText(grid, cmd.Bounds, clip, cmd.Text, cmd.Align, cmd.Style.CellStyle())
-		case CmdLine:
-			drawGlyphLine(grid, cmd.Bounds, clip, cmd.Style.BorderCellStyle())
-		case CmdGauge:
-			drawGlyphGauge(grid, cmd.Bounds, clip, cmd.Fraction, cmd.ShowThumb, cmd.Text, cmd.Style)
-		case CmdSparkline:
-			drawGlyphSparkline(grid, cmd.Bounds, clip, cmd.Values, cmd.Histogram, cmd.Text, cmd.Style)
-		}
+	}
+}
+
+func renderGlyphCmd(grid *ntcanvas.GraphemeGrid, gridRect Rect, cmd *DrawCmd) {
+	clip := cmd.Clip.Intersect(gridRect)
+	if clip.Empty() {
+		return
+	}
+	switch cmd.Kind {
+	case CmdRect:
+		drawGlyphRect(grid, cmd.Bounds, clip, cmd.Style.CellStyle())
+	case CmdBox:
+		drawGlyphBox(grid, cmd.Bounds, clip, cmd.Border, cmd.Text, cmd.Style)
+	case CmdText:
+		drawGlyphText(grid, cmd.Bounds, clip, cmd.Text, cmd.Align, cmd.Style.CellStyle())
+	case CmdLine:
+		drawGlyphLine(grid, cmd.Bounds, clip, cmd.Style.BorderCellStyle())
+	case CmdGauge:
+		drawGlyphGauge(grid, cmd.Bounds, clip, cmd.Fraction, cmd.ShowThumb, cmd.Text, cmd.Style)
+	case CmdSparkline:
+		drawGlyphSparkline(grid, cmd.Bounds, clip, cmd.Values, cmd.Histogram, cmd.Text, cmd.Style)
 	}
 }
 
@@ -146,18 +183,18 @@ func drawGlyphBox(grid *ntcanvas.GraphemeGrid, bounds, clip Rect, border BorderS
 	x0, y0 := bounds.X, bounds.Y
 	x1, y1 := bounds.Right()-1, bounds.Bottom()-1
 
-	putClipped(grid, clip, x0, y0, string(br.tl), bStyle)
-	putClipped(grid, clip, x1, y0, string(br.tr), bStyle)
-	putClipped(grid, clip, x0, y1, string(br.bl), bStyle)
-	putClipped(grid, clip, x1, y1, string(br.br), bStyle)
+	putClipped(grid, clip, x0, y0, runeStr(br.tl), bStyle)
+	putClipped(grid, clip, x1, y0, runeStr(br.tr), bStyle)
+	putClipped(grid, clip, x0, y1, runeStr(br.bl), bStyle)
+	putClipped(grid, clip, x1, y1, runeStr(br.br), bStyle)
 
 	for x := x0 + 1; x < x1; x++ {
-		putClipped(grid, clip, x, y0, string(br.h), bStyle)
-		putClipped(grid, clip, x, y1, string(br.h), bStyle)
+		putClipped(grid, clip, x, y0, runeStr(br.h), bStyle)
+		putClipped(grid, clip, x, y1, runeStr(br.h), bStyle)
 	}
 	for y := y0 + 1; y < y1; y++ {
-		putClipped(grid, clip, x0, y, string(br.v), bStyle)
-		putClipped(grid, clip, x1, y, string(br.v), bStyle)
+		putClipped(grid, clip, x0, y, runeStr(br.v), bStyle)
+		putClipped(grid, clip, x1, y, runeStr(br.v), bStyle)
 	}
 
 	if title != "" && bounds.W > 4 {
@@ -203,7 +240,7 @@ func drawGlyphText(grid *ntcanvas.GraphemeGrid, bounds, clip Rect, text string, 
 			if merged.Background == 0 && cell.Style.Background != 0 {
 				merged.Background = cell.Style.Background
 			}
-			grid.SetGrapheme(image.Pt(curX, y), string(r), merged)
+			grid.SetGrapheme(image.Pt(curX, y), runeStr(r), merged)
 		}
 		curX += rw
 	}
@@ -286,7 +323,7 @@ func drawGlyphGauge(grid *ntcanvas.GraphemeGrid, bounds, clip Rect, fraction flo
 		case i < fullCells:
 			putClipped(grid, clip, x, y, "█", trackStyle)
 		case i == fullCells && remEighths > 0:
-			putClipped(grid, clip, x, y, string(eighthBlocks[remEighths]), trackStyle)
+			putClipped(grid, clip, x, y, runeStr(eighthBlocks[remEighths]), trackStyle)
 		default:
 			putClipped(grid, clip, x, y, "─", emptyStyle)
 		}
@@ -317,7 +354,7 @@ func drawGlyphGauge(grid *ntcanvas.GraphemeGrid, bounds, clip Rect, fraction flo
 						Attributes: ntcanvas.Bold,
 					}
 				}
-				grid.SetGrapheme(image.Pt(curX, y), string(r), st)
+				grid.SetGrapheme(image.Pt(curX, y), runeStr(r), st)
 			}
 			curX += rw
 		}
@@ -360,7 +397,7 @@ func drawGlyphSparkline(grid *ntcanvas.GraphemeGrid, bounds, clip Rect, values [
 			rowFromBottom := min(bounds.H-1, level/8)
 			rem := max(1, level%8)
 			y := bounds.Bottom() - 1 - rowFromBottom
-			putClipped(grid, clip, x, y, string(verticalEighths[rem]), barStyle)
+			putClipped(grid, clip, x, y, runeStr(verticalEighths[rem]), barStyle)
 			continue
 		}
 		for rowFromBottom := 0; rowFromBottom < bounds.H; rowFromBottom++ {
@@ -372,7 +409,7 @@ func drawGlyphSparkline(grid *ntcanvas.GraphemeGrid, bounds, clip Rect, values [
 			if cellUnits >= 8 {
 				putClipped(grid, clip, x, y, "█", barStyle)
 			} else {
-				putClipped(grid, clip, x, y, string(verticalEighths[cellUnits]), barStyle)
+				putClipped(grid, clip, x, y, runeStr(verticalEighths[cellUnits]), barStyle)
 			}
 		}
 	}

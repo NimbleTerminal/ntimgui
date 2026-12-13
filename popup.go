@@ -513,9 +513,9 @@ func (ctx *Context) menuItem(label, shortcut string, checked *bool) bool {
 	text := display
 	if checked != nil {
 		if *checked {
-			text = "✓ " + display
+			text = ctx.cat(id, slotText, "✓ ", display, "")
 		} else {
-			text = "  " + display
+			text = ctx.cat(id, slotText, "  ", display, "")
 		}
 	}
 	style, fill := ctx.rowStyle(id, false)
@@ -705,7 +705,7 @@ func (ctx *Context) Dropdown(label string, selected *int, items []string) bool {
 		style = ctx.Theme.Active
 	}
 	ctx.DrawList.AddRect(boxRect, style)
-	ctx.DrawList.AddText(boxRect.Inset(1, 0), items[idx]+" ▾", AlignLeft, style)
+	ctx.DrawList.AddText(boxRect.Inset(1, 0), ctx.cat(id, slotValue, items[idx], " ▾", ""), AlignLeft, style)
 	if labelW > 0 {
 		lblRect := Rect{X: boxRect.Right() + 1, Y: bounds.Y, W: labelW, H: 1}
 		ctx.DrawList.AddText(lblRect, display, AlignLeft, ctx.Theme.Text)

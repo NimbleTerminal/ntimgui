@@ -56,6 +56,7 @@ type DrawList struct {
 	layers    [layerCount][]DrawCmd
 	clipStack []Rect
 	curLayer  Layer
+	values    []float64 // per-frame storage for sparkline values
 }
 
 // NewDrawList constructs an empty DrawList with a default unbounded clip rect.
@@ -78,6 +79,7 @@ func (dl *DrawList) Reset(rootClip Rect) {
 	for i := range dl.layers {
 		dl.layers[i] = dl.layers[i][:0]
 	}
+	dl.values = dl.values[:0]
 	dl.clipStack = append(dl.clipStack[:0], rootClip)
 	dl.curLayer = LayerWindow
 }
@@ -247,13 +249,20 @@ func (dl *DrawList) AddGauge(bounds Rect, fraction float64, showThumb bool, over
 
 // AddSparkline emits a sparkline or bar-histogram primitive for normalized [0..1] values.
 func (dl *DrawList) AddSparkline(bounds Rect, values []float64, histogram bool, overlay string, style WidgetStyle) {
+	dl.addSparkline(bounds, values, 0, 1, histogram, overlay, style)
+}
+
+// addSparkline emits a sparkline of (values-minV)/span clamped to [0..1]. The
+// normalized copy lives in storage that the draw list reuses every frame.
+func (dl *DrawList) addSparkline(bounds Rect, values []float64, minV, span float64, histogram bool, overlay string, style WidgetStyle) {
 	if bounds.Empty() || len(values) == 0 {
 		return
 	}
-	copied := make([]float64, len(values))
-	for i, v := range values {
-		copied[i] = max(0, min(1, v))
+	start := len(dl.values)
+	for _, v := range values {
+		dl.values = append(dl.values, max(0, min(1, (v-minV)/span)))
 	}
+	copied := dl.values[start:len(dl.values):len(dl.values)]
 	dl.appendCmd(DrawCmd{
 		Kind:      CmdSparkline,
 		Bounds:    bounds,
@@ -265,8 +274,9 @@ func (dl *DrawList) AddSparkline(bounds Rect, values []float64, histogram bool, 
 }
 
 // Commands returns all recorded DrawCmd items ordered from LayerBackground to LayerOverlay.
-// The command structs are copied, but Values slices are shared. Use Snapshot
-// when publishing a frame to another goroutine.
+// The command structs are copied, but Values slices are shared with the draw
+// list, which reuses their storage on the next Reset or BeginFrame. Use
+// Snapshot to keep a frame beyond that, or to publish it to another goroutine.
 func (dl *DrawList) Commands() []DrawCmd {
 	total := 0
 	for i := range dl.layers {

@@ -50,12 +50,15 @@ type Context struct {
 	editingText      bool
 
 	// Item lifecycle tracking for IsItemActivated and friends.
-	lastFrameActive ID   // Active as the previous frame's widgets left it
-	activeEdited    ID   // widget edited during its current activation
-	editedThisFrame ID   // widget whose value changed this frame
-	commitThisFrame ID   // widget forcing IsItemDeactivatedAfterEdit this frame
-	textDirty       ID   // TextInput with edits not yet committed by losing focus
-	staticHovered   bool // mouse is over the last non-interactive widget
+	lastFrameActive ID // Active as the previous frame's widgets left it
+	activeEdited    ID // widget edited during its current activation
+	editedThisFrame ID // widget whose value changed this frame
+	commitThisFrame ID // widget forcing IsItemDeactivatedAfterEdit this frame
+	textDirty       ID // TextInput with edits not yet committed by losing focus
+
+	strCache      map[strKey]strVal // strings reused across frames
+	panelCfg      PanelConfig       // scratch, so options do not force an allocation
+	staticHovered bool              // mouse is over the last non-interactive widget
 
 	// Popups.
 	frame          uint64
