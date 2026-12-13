@@ -545,3 +545,184 @@ func TestSliderWithTinyRangeAcceptsEdits(t *testing.T) {
 		})
 	}
 }
+
+// A mouse that is not moving must not steer menus that the keyboard is driving.
+func TestRestingMouseDoesNotSwitchKeyboardOpenedMenus(t *testing.T) {
+	u := &menuUI{ctx: New(WithScreenSize(40, 12))}
+	u.build()
+	// The mouse rests on the File title; the keyboard opens Edit.
+	u.ctx.Input.SetMousePos(u.fileRect.X+1, 0)
+	u.build()
+	key(u.ctx, KeyTab, u.build)
+	key(u.ctx, KeyTab, u.build)
+	if !u.ctx.IsItemFocused() && u.ctx.Focus == 0 {
+		t.Fatalf("Tab did not reach the menu bar")
+	}
+	key(u.ctx, KeyEnter, u.build)
+	for range 3 {
+		u.build()
+		if u.fileOpen || !u.editOpen {
+			t.Fatalf("resting mouse switched menus: file=%v edit=%v", u.fileOpen, u.editOpen)
+		}
+	}
+	key(u.ctx, KeyEnter, u.build)
+	if u.picked != "Grid" {
+		t.Fatalf("Enter in the Edit menu picked %q, want Grid", u.picked)
+	}
+
+	// Moving the mouse onto another title still switches.
+	u.picked = ""
+	click(u.ctx, u.editRect.X+1, 0, u.build)
+	u.build()
+	drag(u.ctx, u.fileRect.X+1, 0)
+	u.build()
+	u.build()
+	if !u.fileOpen || u.editOpen {
+		t.Fatalf("moving onto File did not switch: file=%v edit=%v", u.fileOpen, u.editOpen)
+	}
+}
+
+func TestRestingMouseDoesNotOpenOrCloseSubmenus(t *testing.T) {
+	u := &menuUI{ctx: New(WithScreenSize(40, 12))}
+	u.build()
+	// The mouse rests where the Export row will appear (row 3).
+	u.ctx.Input.SetMousePos(u.fileRect.X+3, 3)
+	u.build()
+	key(u.ctx, KeyTab, u.build)
+	key(u.ctx, KeyEnter, u.build)
+	for range 3 {
+		u.build()
+	}
+	if !u.fileOpen || u.sub {
+		t.Fatalf("resting mouse opened the submenu: file=%v sub=%v", u.fileOpen, u.sub)
+	}
+	// Keyboard: Down to Export, Right opens it; a mouse resting on a sibling
+	// row must not close it again.
+	u.ctx.Input.SetMousePos(u.fileRect.X+3, 2)
+	u.build()
+	key(u.ctx, KeyDown, u.build)
+	key(u.ctx, KeyRight, u.build)
+	for range 3 {
+		u.build()
+		if !u.sub {
+			t.Fatalf("resting mouse closed the keyboard-opened submenu")
+		}
+	}
+	key(u.ctx, KeyEnter, u.build)
+	if u.picked != "PNG" {
+		t.Fatalf("Enter in the submenu picked %q, want PNG", u.picked)
+	}
+}
+
+func TestTextInputCommitSurvivesImmediateEditOfAnEarlierField(t *testing.T) {
+	ctx := New(WithScreenSize(40, 6))
+	a, b := "one", "two"
+	var commitA, commitB int
+	build := func() {
+		runFrame(ctx, func() {
+			ctx.TextInput("##a", &a, 20)
+			if ctx.IsItemDeactivatedAfterEdit() {
+				commitA++
+			}
+			ctx.TextInput("##b", &b, 20)
+			if ctx.IsItemDeactivatedAfterEdit() {
+				commitB++
+			}
+		})
+	}
+	build()
+	_, idB := ctx.GetID("##b")
+	ctx.SetFocus(idB)
+	build()
+	ctx.Input.Text = "!"
+	build()
+	// Shift+Tab to the first field and type in the very next frame.
+	ctx.Input.Keys = append(ctx.Input.Keys, KeyShiftTab)
+	build()
+	ctx.Input.Text = "?"
+	build()
+	build()
+	if a != "one?" || b != "two!" {
+		t.Fatalf("values: a=%q b=%q", a, b)
+	}
+	if commitB != 1 {
+		t.Fatalf("second field reported %d commits, want 1", commitB)
+	}
+	if commitA != 0 {
+		t.Fatalf("first field committed while still focused (%d)", commitA)
+	}
+	key(ctx, KeyEnter, build)
+	build()
+	if commitA != 1 || commitB != 1 {
+		t.Fatalf("after Enter: commitA=%d commitB=%d, want 1 and 1", commitA, commitB)
+	}
+}
+
+func TestSliderCommitSurvivesImmediatePressOfAnEarlierSlider(t *testing.T) {
+	for _, order := range []string{"earlier", "later"} {
+		t.Run("next press on the "+order+" slider", func(t *testing.T) {
+			ctx := New(WithScreenSize(40, 6))
+			vals := [2]float64{}
+			commits := [2]int{}
+			build := func() {
+				runFrame(ctx, func() {
+					for i := range vals {
+						ctx.SliderFloat(fmt.Sprintf("##s%d", i), &vals[i], 0, 1, "")
+						if ctx.IsItemDeactivatedAfterEdit() {
+							commits[i]++
+						}
+					}
+				})
+			}
+			first, second := 1, 0 // drag slider 1, then press slider 0
+			if order == "later" {
+				first, second = 0, 1
+			}
+			build()
+			press(ctx, 10, first)
+			build()
+			drag(ctx, 20, first)
+			build()
+			release(ctx, 20, first)
+			build()
+			// Press the other slider in the very next frame.
+			press(ctx, 30, second)
+			build()
+			release(ctx, 30, second)
+			build()
+			build()
+			build()
+			if commits[first] != 1 || commits[second] != 1 {
+				t.Fatalf("commits: first-dragged=%d then-pressed=%d, want 1 and 1", commits[first], commits[second])
+			}
+		})
+	}
+}
+
+func TestCheckboxCommitSurvivesEditsElsewhereInTheSameFrame(t *testing.T) {
+	ctx := New(WithScreenSize(40, 6))
+	on := false
+	gain := 0.5
+	commits := 0
+	build := func() {
+		runFrame(ctx, func() {
+			ctx.SliderFloat("Gain", &gain, 0, 1, "")
+			ctx.Checkbox("On", &on)
+			if ctx.IsItemDeactivatedAfterEdit() {
+				commits++
+			}
+		})
+	}
+	build()
+	_, id := ctx.GetID("Gain")
+	press(ctx, 1, 1)
+	build()
+	// A keyboard edit of the slider lands in the checkbox's release frame.
+	ctx.SetFocus(id)
+	ctx.Input.Keys = append(ctx.Input.Keys, KeyRight)
+	release(ctx, 1, 1)
+	build()
+	if !on || commits != 1 {
+		t.Fatalf("checkbox: on=%v commits=%d, want true and 1", on, commits)
+	}
+}

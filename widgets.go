@@ -553,6 +553,7 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 	runes := []rune(text)
 	curID := hashString(id, "##cursor")
 	offID := hashString(id, "##offset")
+	dirtyID := hashString(id, "##dirty")
 	cur := max(0, min(len(runes), ctx.Storage.Int(curID, len(runes))))
 	off := max(0, min(cur, ctx.Storage.Int(offID, 0)))
 
@@ -638,15 +639,18 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 	if changed {
 		text = string(runes)
 		// A text edit is committed when the field loses focus, not per key.
+		// The pending commit is kept per field, so editing another field in
+		// the meantime cannot lose it.
 		ctx.editedThisFrame = id
-		ctx.textDirty = id
+		ctx.noAutoCommit = id
+		ctx.Storage.SetBool(dirtyID, true)
 		if value != nil {
 			*value = text
 		}
 	}
 	focused := ctx.Focus == id
-	if !focused && ctx.textDirty == id {
-		ctx.textDirty = 0
+	if !focused && ctx.Storage.Bool(dirtyID, false) {
+		ctx.Storage.SetBool(dirtyID, false)
 		ctx.commitThisFrame = id
 	}
 

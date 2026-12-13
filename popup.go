@@ -468,10 +468,17 @@ func (ctx *Context) rowStyle(id ID, selected bool) (style WidgetStyle, fill bool
 	return ctx.Theme.Text, false
 }
 
+// hovering reports whether the mouse has just moved onto or within widget id.
+// Menus open, switch and close on hover; a cursor that is merely resting where
+// a menu appears must not do that, or it fights keyboard navigation.
+func (ctx *Context) hovering(id ID) bool {
+	return ctx.Hot == id && ctx.mouseMoved
+}
+
 // closeSiblingSubmenu closes a submenu left open beside the hovered row id.
 func (ctx *Context) closeSiblingSubmenu(id ID, own ID) {
 	level := len(ctx.popupStack)
-	if ctx.Hot == id && level < len(ctx.openPopups) && ctx.openPopups[level].id != own {
+	if ctx.hovering(id) && level < len(ctx.openPopups) && ctx.openPopups[level].id != own {
 		ctx.markPopupsClosing(level)
 	}
 }
@@ -600,7 +607,7 @@ func (ctx *Context) BeginMenu(label string) bool {
 		case clicked:
 			ctx.openPopupAt(popupID, anchor, ctx.menuBarRect, 0, true)
 			open = true
-		case ctx.Hot == id && !open && len(ctx.openPopups) > 0 && ctx.openPopups[0].menu:
+		case ctx.hovering(id) && !open && len(ctx.openPopups) > 0 && ctx.openPopups[0].menu:
 			// Another menu is open: moving along the bar switches menus.
 			ctx.openPopupAt(popupID, anchor, ctx.menuBarRect, 0, true)
 			open = true
@@ -619,7 +626,7 @@ func (ctx *Context) BeginMenu(label string) bool {
 			trigger = true
 		}
 		ctx.closeSiblingSubmenu(id, popupID)
-		if !open && (trigger || ctx.Hot == id) {
+		if !open && (trigger || ctx.hovering(id)) {
 			ctx.openPopupAt(popupID, Point{X: bounds.Right() + 1, Y: bounds.Y - 1}, bounds, 0, false)
 			if !trigger {
 				// Opened by hovering: leave keyboard focus where it was.

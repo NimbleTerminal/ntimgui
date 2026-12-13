@@ -50,11 +50,14 @@ type Context struct {
 	editingText      bool
 
 	// Item lifecycle tracking for IsItemActivated and friends.
-	lastFrameActive ID // Active as the previous frame's widgets left it
-	activeEdited    ID // widget edited during its current activation
-	editedThisFrame ID // widget whose value changed this frame
-	commitThisFrame ID // widget forcing IsItemDeactivatedAfterEdit this frame
-	textDirty       ID // TextInput with edits not yet committed by losing focus
+	lastFrameActive        ID   // Active as the previous frame's widgets left it
+	activeEdited           ID   // the Active widget, once it has been edited during this activation
+	prevEdited             bool // lastFrameActive was edited during its activation
+	editedThisFrame        ID   // widget whose value changed this frame
+	commitThisFrame        ID   // widget forcing IsItemDeactivatedAfterEdit this frame
+	noAutoCommit           ID   // widget whose edit this frame is committed later (TextInput)
+	mouseMoved             bool // the cursor changed cell since the previous frame
+	prevMouseX, prevMouseY int
 
 	strCache      map[strKey]strVal // strings reused across frames
 	panelCfg      PanelConfig       // scratch, so options do not force an allocation
@@ -135,6 +138,8 @@ func (ctx *Context) BeginFrame() {
 	ctx.editingText = false
 	ctx.editedThisFrame = 0
 	ctx.commitThisFrame = 0
+	ctx.noAutoCommit = 0
+	ctx.mouseMoved = ctx.frame > 1 && (ctx.Input.MouseX != ctx.prevMouseX || ctx.Input.MouseY != ctx.prevMouseY)
 	ctx.staticHovered = false
 	ctx.wheelUsed = false
 	ctx.pageKeyUsed = false
@@ -212,11 +217,14 @@ func (ctx *Context) EndFrame() {
 	}
 	ctx.endFramePopups()
 
-	// A deactivation is observable for one frame; then forget its edit flag.
-	if prev := ctx.lastFrameActive; prev != 0 && ctx.Active != prev && ctx.activeEdited == prev {
+	// Remember which widget was Active and whether it was edited, so that it
+	// can report its deactivation next frame whatever other widgets do then.
+	if ctx.activeEdited != ctx.Active {
 		ctx.activeEdited = 0
 	}
 	ctx.lastFrameActive = ctx.Active
+	ctx.prevEdited = ctx.Active != 0 && ctx.activeEdited == ctx.Active
+	ctx.prevMouseX, ctx.prevMouseY = ctx.Input.MouseX, ctx.Input.MouseY
 
 	// If the mouse button is no longer held down after frame resolution, clear Active.
 	if ctx.Input.MouseReleased || !ctx.Input.MouseDown {
@@ -316,10 +324,10 @@ func (ctx *Context) IsItemDeactivatedAfterEdit() bool {
 		return true
 	}
 	if ctx.IsItemDeactivated() {
-		return ctx.activeEdited == id
+		return ctx.prevEdited
 	}
 	// An edit made without a mouse activation (keyboard) is complete at once.
-	return ctx.editedThisFrame == id && ctx.Active != id && ctx.textDirty != id
+	return ctx.editedThisFrame == id && ctx.Active != id && ctx.noAutoCommit != id
 }
 
 // IsItemActive reports whether the most recently declared widget is Active.
@@ -369,8 +377,12 @@ func (ctx *Context) arrowsMoveFocus() bool {
 // markEdited records that the widget id changed its value this frame.
 func (ctx *Context) markEdited(id ID) {
 	ctx.editedThisFrame = id
-	if ctx.Active == id || ctx.lastFrameActive == id {
+	switch {
+	case ctx.Active == id:
 		ctx.activeEdited = id
+	case ctx.lastFrameActive == id:
+		// Edited on its release frame (a click widget).
+		ctx.prevEdited = true
 	}
 }
 
