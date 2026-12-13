@@ -1,10 +1,7 @@
-// Browser-only Bubble Tea fork; validate the demo bridge when updating.
-// Native consumers use the upstream dependency in go.mod.
+// Workspace for browser builds and WASM tests that span the library and examples.
 go 1.26.8
 
 use (
 	.
 	./examples
 )
-
-replace charm.land/bubbletea/v2 => github.com/neomantra/bubbletea/v2 v2.0.0-20261020122444-536722b0bdb6
