@@ -25,7 +25,8 @@
 - `RasterBackend` draws common TUI symbols procedurally at any cell size instead of the font's missing-glyph box: `◆ ◇ ◐ ◑ ◌ … ✓ ✕ ▲ ▼ ▴ ▾ ▸ ◂ ● ○ °`, block elements (`█ ▀ ▄ ▌ ▐ ░ ▒ ▓` and the eighth blocks), and light, heavy, rounded and double box-drawing characters. Heavy and double lines are both drawn as thick lines.
 
 - `InputState.AddKey` and `InputState.AddText` record keys and text in arrival order. `ProcessInput` and `Nav` use them, so a `TextInput` applies a paste, a Backspace and an Enter that arrive in one frame in that order, and ignores anything after the Enter. Hosts that write `Input.Keys` and `Input.Text` directly keep working, with keys applied before text.
-- Keys and text that arrive after a Tab or Shift+Tab in the same frame are held for the next frame, so they reach the widget that Tab moves focus to. `Context.HasPendingInput` tells an event-driven host to build another frame.
+- Keys and text that arrive after a Tab, Shift+Tab or `Nav` Up/Down in the same frame are held for the next frame, so they reach the widget that receives focus. `Context.HasPendingInput` tells an event-driven host to build another frame; it is also true after a frame that moved keyboard focus.
+- `ProcessInput` records where the mouse button was pressed and released. Motion that arrives later in the same frame no longer moves a click to another widget or changes the value a drag ended on.
 
 ### Changed
 

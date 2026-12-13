@@ -91,7 +91,8 @@ func (ctx *Context) endScrollRegion(r scrollRegion) int {
 		}
 		if ctx.dragging(barID) {
 			if travel > 0 {
-				pos := max(0, min(travel, ctx.Input.MouseY-r.bar.Y-thumbH/2))
+				_, dragY := ctx.Input.dragPos()
+				pos := max(0, min(travel, dragY-r.bar.Y-thumbH/2))
 				// Round to nearest so the ends of the track reach the ends of the content.
 				scroll = (pos*maxScroll + travel/2) / travel
 			}

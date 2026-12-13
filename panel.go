@@ -104,7 +104,7 @@ func (ctx *Context) BeginPanel(title string, bounds Rect, opts ...PanelOption) b
 
 	// Handle collapse toggle click on the left side of the title bar.
 	titleFree := !ctx.mouseBlocked()
-	if titleFree && cfg.Collapsible && collapseRect.Contains(ctx.Input.MouseX, ctx.Input.MouseY) {
+	if titleFree && cfg.Collapsible && collapseRect.Contains(ctx.Input.hitPos()) {
 		if ctx.Active == 0 || ctx.Active == openID {
 			ctx.Hot = openID
 			if ctx.Input.MousePressed {
@@ -116,23 +116,23 @@ func (ctx *Context) BeginPanel(title string, bounds Rect, opts ...PanelOption) b
 			ctx.Storage.SetBool(openID, open)
 			ctx.Active = 0
 		}
-	} else if titleFree && cfg.Draggable && titleBarRect.Contains(ctx.Input.MouseX, ctx.Input.MouseY) {
+	} else if titleFree && cfg.Draggable && titleBarRect.Contains(ctx.Input.hitPos()) {
 		if ctx.Active == 0 || ctx.Active == dragID {
 			ctx.Hot = dragID
 			if ctx.Input.MousePressed {
 				ctx.Active = dragID
-				ctx.Storage.SetPoint(dragOffID, Point{
-					X: ctx.Input.MouseX - panelRect.X,
-					Y: ctx.Input.MouseY - panelRect.Y,
-				})
+				// The grab point is where the button went down.
+				gx, gy := ctx.Input.hitPos()
+				ctx.Storage.SetPoint(dragOffID, Point{X: gx - panelRect.X, Y: gy - panelRect.Y})
 			}
 		}
 	}
 
 	if cfg.Draggable && ctx.dragging(dragID) {
 		off := ctx.Storage.Point(dragOffID, Point{})
-		newX := ctx.Input.MouseX - off.X
-		newY := ctx.Input.MouseY - off.Y
+		dx, dy := ctx.Input.dragPos()
+		newX := dx - off.X
+		newY := dy - off.Y
 		newX = max(0, min(newX, max(0, ctx.screenW-panelRect.W)))
 		newY = max(0, min(newY, max(0, ctx.screenH-1)))
 		pos = Point{X: newX, Y: newY}

@@ -515,9 +515,15 @@ ui.SetPixelMouse(cellW, cellH)
 one frame is applied in that order. Input written to the fields directly still works,
 with keys applied before text.
 
-Input that arrives after a Tab in the same frame is meant for the widget Tab moves to,
-so it is held for the next frame. If your host only builds a frame when an event
+Input that arrives after a Tab (or a `Nav` Up/Down) in the same frame is meant for the
+widget that receives focus, so it is held for the next frame. Focus itself moves at
+the end of a frame, so the new focus is drawn, and an edited field that lost focus
+reports its commit, on the frame after. If your host only builds a frame when an event
 arrives, build another while `ui.HasPendingInput()` is true.
+
+`ProcessInput` also remembers where the button was pressed and released. If the
+pointer moves again before the frame is built, the click still lands where it
+happened and a drag ends where the button came up.
 
 **Keyboard.** Tab and Shift+Tab move focus through every widget. Enter or Space
 activates the focused one. Left/Right adjust sliders and selectors, Up/Down move within

@@ -209,7 +209,7 @@ func (ctx *Context) beginFramePopups() {
 	if !ctx.Input.MousePressed || len(ctx.openPopups) == 0 {
 		return
 	}
-	mx, my := ctx.Input.MouseX, ctx.Input.MouseY
+	mx, my := ctx.Input.hitPos()
 	for i := len(ctx.openPopups) - 1; i >= 0; i-- {
 		p := &ctx.openPopups[i]
 		if p.modal || !p.hasRect || p.rect.Contains(mx, my) || p.owner.Contains(mx, my) {
@@ -248,7 +248,7 @@ func (ctx *Context) endFramePopups() {
 // mouseBlocked reports whether the mouse is unavailable to the widget being
 // declared because a popup above it covers the cursor, or a modal is open.
 func (ctx *Context) mouseBlocked() bool {
-	mx, my := ctx.Input.MouseX, ctx.Input.MouseY
+	mx, my := ctx.Input.hitPos()
 	for i := len(ctx.popupStack); i < len(ctx.openPopups); i++ {
 		p := &ctx.openPopups[i]
 		if p.modal || (p.hasRect && p.rect.Contains(mx, my)) {

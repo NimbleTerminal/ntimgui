@@ -78,7 +78,8 @@ type Context struct {
 	wheelUsed                bool // a scroll region or list consumed this frame's wheel
 	pageKeyUsed              bool // a scroll region consumed this frame's PageUp/PageDown
 	upDownUsed               bool // a widget consumed this frame's Up/Down
-	navArrows                bool // a Nav command asked unused Up/Down to move focus
+	navArrows                bool // this frame's input has a Nav Up/Down: unused Up/Down move focus
+	focusMovedAtEnd          bool // EndFrame moved keyboard focus; the next frame shows and acts on it
 	arrowNav                 bool // SetArrowKeyNavigation
 	pixelMouseW, pixelMouseH int  // SetPixelMouse
 	focusIndex               int  // index in focusOrder of the focused widget, or -1
@@ -128,7 +129,8 @@ func (ctx *Context) ScreenSize() (width, height int) {
 func (ctx *Context) BeginFrame() {
 	ctx.inFrame = true
 	ctx.frame++
-	ctx.Input.holdAfterFocusMove()
+	ctx.Input.holdAfterFocusMove(ctx.arrowNav || len(ctx.openPopups) > 0)
+	ctx.navArrows = ctx.Input.navQueued()
 	ctx.escapeUsed = false
 	ctx.grabFocus = false
 	ctx.inMenuBar = false
@@ -168,6 +170,7 @@ func (ctx *Context) EndFrame() {
 		return
 	}
 	ctx.inFrame = false
+	focusAtEnd := ctx.Focus
 
 	// Close any unclosed child regions and panels gracefully.
 	for len(ctx.childStack) > 0 {
@@ -231,7 +234,7 @@ func (ctx *Context) EndFrame() {
 	ctx.prevEdited = ctx.Active != 0 && ctx.activeEdited == ctx.Active
 	ctx.prevMouseX, ctx.prevMouseY = ctx.Input.MouseX, ctx.Input.MouseY
 
-	ctx.navArrows = false
+	ctx.focusMovedAtEnd = ctx.Focus != focusAtEnd
 	ctx.Input.ResetFrame()
 }
 
@@ -402,13 +405,16 @@ func (ctx *Context) WantCaptureKeyboard() bool {
 	return ctx.editingText || len(ctx.openPopups) > 0
 }
 
-// HasPendingInput reports whether input is waiting for another frame. Keys
-// and text that arrive after a Tab or Shift+Tab in the same frame belong to
-// the widget that Tab moves focus to, so they are held until the frame in
-// which it has focus. A host that only runs a frame when an event arrives
-// should run another while this is true.
+// HasPendingInput reports whether another frame is needed to finish handling
+// the input received so far. That is so when keys or text are being held
+// (what arrives after a Tab, Shift+Tab or Nav Up/Down in the same frame
+// belongs to the widget that receives focus, so it waits for the frame in
+// which that widget has focus), and when the frame just ended moved keyboard
+// focus, since the widget that lost it reports IsItemDeactivatedAfterEdit,
+// and the new focus is drawn, on the next frame. A host that only builds a
+// frame when an event arrives should build another while this is true.
 func (ctx *Context) HasPendingInput() bool {
-	return ctx.Input.carried || len(ctx.Input.held) > 0
+	return ctx.Input.carried || len(ctx.Input.held) > 0 || ctx.focusMovedAtEnd
 }
 
 // arrowsMoveFocus reports whether unused Up/Down keys move keyboard focus.
@@ -461,7 +467,7 @@ func (ctx *Context) isMouseInRect(bounds Rect) bool {
 		return false
 	}
 	clipped := bounds.Intersect(ctx.DrawList.CurrentClip())
-	return clipped.Contains(ctx.Input.MouseX, ctx.Input.MouseY)
+	return clipped.Contains(ctx.Input.hitPos())
 }
 
 func (ctx *Context) widgetStyleFor(id ID) WidgetStyle {

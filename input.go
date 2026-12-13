@@ -76,20 +76,71 @@ type InputState struct {
 	// again for the next frame, when the newly focused widget can take it.
 	held    []inputEvent
 	carried bool // the current queue holds input carried over from held
+
+	// pressAt and releaseAt are set by ProcessInput for this frame's press
+	// and release. Hosts that write the mouse fields directly leave them
+	// unset, and the current position is used instead.
+	pressAt, releaseAt pointerMark
 }
 
 type inputEvent struct {
 	key  KeyCode
 	text string
+	nav  bool // added by Context.Nav: an unused Up/Down moves focus
+}
+
+// pointerMark is the pointer position captured with a press or release
+// event. Motion that arrives later in the same frame moves the pointer, but
+// not where the button went down or came up.
+type pointerMark struct {
+	set      bool
+	x, y     int
+	px, py   int
+	hasPixel bool
+}
+
+func (in *InputState) mark() pointerMark {
+	return pointerMark{set: true, x: in.MouseX, y: in.MouseY, px: in.MousePixelX, py: in.MousePixelY, hasPixel: in.HasPixelPos}
+}
+
+// hitPos returns the cell that hit-testing uses this frame: where the button
+// was pressed or released if either happened this frame and its position is
+// known, otherwise where the pointer is now.
+func (in *InputState) hitPos() (x, y int) {
+	switch {
+	case in.MousePressed && in.pressAt.set:
+		return in.pressAt.x, in.pressAt.y
+	case in.MouseReleased && in.releaseAt.set:
+		return in.releaseAt.x, in.releaseAt.y
+	}
+	return in.MouseX, in.MouseY
+}
+
+// dragPos returns the cell a drag has reached this frame: where the button
+// was released, if it was, otherwise where the pointer is now.
+func (in *InputState) dragPos() (x, y int) {
+	if in.MouseReleased && in.releaseAt.set {
+		return in.releaseAt.x, in.releaseAt.y
+	}
+	return in.MouseX, in.MouseY
 }
 
 // AddKey records a key press for the next frame, after any input already
 // added. ProcessInput and Nav use it; hosts that feed input themselves should
 // too, so that keys and text arriving in one frame are applied in order.
 func (in *InputState) AddKey(k KeyCode) {
-	in.Keys = append(in.Keys, k)
-	in.events = append(in.events, inputEvent{key: k})
-	in.evKeys++
+	in.addEvent(inputEvent{key: k})
+}
+
+func (in *InputState) addEvent(ev inputEvent) {
+	if ev.text != "" {
+		in.Text += ev.text
+		in.evTextLen += len(ev.text)
+	} else {
+		in.Keys = append(in.Keys, ev.key)
+		in.evKeys++
+	}
+	in.events = append(in.events, ev)
 }
 
 // AddText records typed or pasted text for the next frame, after any input
@@ -98,9 +149,7 @@ func (in *InputState) AddText(s string) {
 	if s == "" {
 		return
 	}
-	in.Text += s
-	in.events = append(in.events, inputEvent{text: s})
-	in.evTextLen += len(s)
+	in.addEvent(inputEvent{text: s})
 }
 
 // ordered returns this frame's keys and text in arrival order. It reports
@@ -125,20 +174,18 @@ func (in *InputState) ResetFrame() {
 	// Input held back behind a focus move becomes the next frame's input.
 	in.carried = len(in.held) > 0
 	for _, ev := range in.held {
-		if ev.text != "" {
-			in.AddText(ev.text)
-		} else {
-			in.AddKey(ev.key)
-		}
+		in.addEvent(ev)
 	}
 	in.held = in.held[:0]
+	in.pressAt, in.releaseAt = pointerMark{}, pointerMark{}
 }
 
-// holdAfterFocusMove sets aside the input that follows the first Tab or
-// Shift+Tab of the frame. Focus moves at the end of the frame, so what was
-// typed after the Tab is meant for the widget focused next, not this one.
-// It only applies when the arrival order is known.
-func (in *InputState) holdAfterFocusMove() {
+// holdAfterFocusMove sets aside the input that follows the first event of
+// the frame that can move keyboard focus: Tab, Shift+Tab, a Nav Up/Down, or
+// a plain Up/Down when arrows is set. Focus moves at the end of the frame,
+// so what follows is meant for the widget focused next, and each such event
+// gets a frame of its own. It only applies when the arrival order is known.
+func (in *InputState) holdAfterFocusMove(arrows bool) {
 	events, ok := in.ordered()
 	if !ok {
 		return
@@ -150,7 +197,9 @@ func (in *InputState) holdAfterFocusMove() {
 			continue
 		}
 		keys++
-		if (ev.key == KeyTab || ev.key == KeyShiftTab) && i+1 < len(events) {
+		moves := ev.key == KeyTab || ev.key == KeyShiftTab ||
+			(ev.key == KeyUp || ev.key == KeyDown) && (ev.nav || arrows)
+		if moves && i+1 < len(events) {
 			in.held = append(in.held[:0], events[i+1:]...)
 			in.events = events[:i+1]
 			in.Keys = in.Keys[:keys]
@@ -159,6 +208,16 @@ func (in *InputState) holdAfterFocusMove() {
 			return
 		}
 	}
+}
+
+// navQueued reports whether this frame's input includes a Nav Up/Down.
+func (in *InputState) navQueued() bool {
+	for _, ev := range in.events {
+		if ev.nav {
+			return true
+		}
+	}
+	return false
 }
 
 // KeyPressed reports whether k was pressed during the current frame.
@@ -178,13 +237,18 @@ func (in *InputState) SetMousePos(x, y int) {
 	in.HasPixelPos = false
 }
 
-// mouseCellX returns the mouse X position in fractional cells: sub-cell
-// precise when a pixel position is known, otherwise the centre of the cell.
-func (in *InputState) mouseCellX() float64 {
-	if in.HasPixelPos && in.CellPixelW > 0 {
-		return float64(in.MousePixelX)/float64(in.CellPixelW) - float64(in.OffsetX)
+// dragCellX returns the X position a drag has reached, in fractional cells:
+// sub-cell precise when a pixel position is known, otherwise the centre of
+// the cell. On a release frame it is where the button came up.
+func (in *InputState) dragCellX() float64 {
+	px, hasPixel, x := in.MousePixelX, in.HasPixelPos, in.MouseX
+	if in.MouseReleased && in.releaseAt.set {
+		px, hasPixel, x = in.releaseAt.px, in.releaseAt.hasPixel, in.releaseAt.x
 	}
-	return float64(in.MouseX) + 0.5
+	if hasPixel && in.CellPixelW > 0 {
+		return float64(px)/float64(in.CellPixelW) - float64(in.OffsetX)
+	}
+	return float64(x) + 0.5
 }
 
 // SetMousePixelPos updates the cursor from pixel coordinates and the pixel size
@@ -253,9 +317,11 @@ func (ctx *Context) Nav(action NavAction) {
 	case NavPrev:
 		k = KeyShiftTab
 	case NavUp:
-		k, ctx.navArrows = KeyUp, true
+		ctx.Input.addEvent(inputEvent{key: KeyUp, nav: true})
+		return
 	case NavDown:
-		k, ctx.navArrows = KeyDown, true
+		ctx.Input.addEvent(inputEvent{key: KeyDown, nav: true})
+		return
 	case NavLeft:
 		k = KeyLeft
 	case NavRight:
@@ -292,6 +358,9 @@ func (ctx *Context) ProcessInput(msg tea.Msg) bool {
 		ev := m.Mouse()
 		ctx.setMouse(ev)
 		if ev.Button == tea.MouseLeft {
+			if !ctx.Input.MousePressed {
+				ctx.Input.pressAt = ctx.Input.mark()
+			}
 			ctx.Input.MousePressed = true
 			ctx.Input.MouseDown = true
 		}
@@ -309,6 +378,7 @@ func (ctx *Context) ProcessInput(msg tea.Msg) bool {
 		ev := m.Mouse()
 		ctx.setMouse(ev)
 		if ev.Button == tea.MouseLeft || ev.Button == tea.MouseNone || ctx.Input.MouseDown {
+			ctx.Input.releaseAt = ctx.Input.mark()
 			ctx.Input.MouseReleased = true
 			ctx.Input.MouseDown = false
 		}

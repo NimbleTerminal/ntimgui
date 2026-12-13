@@ -129,7 +129,7 @@ func (ctx *Context) Combo(label string, selected *int, items []string) bool {
 
 	changed := false
 	if ctx.Input.MouseReleased && ctx.Hot == id && ctx.Active == id {
-		if ctx.Input.MouseX < boxRect.X+3 {
+		if rx, _ := ctx.Input.hitPos(); rx < boxRect.X+3 {
 			idx = (idx - 1 + len(items)) % len(items)
 		} else {
 			idx = (idx + 1) % len(items)

@@ -1100,7 +1100,7 @@ func TestBatchedInputAfterTabGoesToTheNextField(t *testing.T) {
 		{"A Tab B Tab C", []tea.Msg{typ('A'), tab, typ('B'), tab, typ('C')}, "A", "B", "C", 3, 1, 1},
 		{"Tab Tab X", []tea.Msg{tab, tab, typ('X')}, "", "", "X", 3, 0, 0},
 		{"A Tab B ShiftTab C", []tea.Msg{typ('A'), tab, typ('B'), shiftTab, typ('C')}, "AC", "B", "", 3, 1, 1},
-		{"trailing Tab", []tea.Msg{typ('A'), tab}, "A", "", "", 1, 1, 0},
+		{"trailing Tab", []tea.Msg{typ('A'), tab}, "A", "", "", 2, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := New(WithScreenSize(40, 6))
@@ -1139,7 +1139,8 @@ func TestBatchedInputAfterTabGoesToTheNextField(t *testing.T) {
 			if frames != tc.frames {
 				t.Errorf("took %d frames, want %d", frames, tc.frames)
 			}
-			build()
+			// No extra frame here: a host that builds frames only while
+			// HasPendingInput is true must already have seen every commit.
 			if a != tc.a || b != tc.b || c != tc.c {
 				t.Fatalf("fields = %q %q %q, want %q %q %q", a, b, c, tc.a, tc.b, tc.c)
 			}
@@ -1167,7 +1168,7 @@ func TestDirectlyWrittenInputIsNotSplitAtTab(t *testing.T) {
 	ctx.Input.Keys = append(ctx.Input.Keys, KeyTab)
 	ctx.Input.Text = "AB"
 	build()
-	if ctx.HasPendingInput() {
+	if len(ctx.Input.held) > 0 || ctx.Input.carried {
 		t.Fatalf("directly written input was held back")
 	}
 	build()
@@ -1225,5 +1226,212 @@ func TestSingleFrameClickReportsFullLifecycle(t *testing.T) {
 				t.Fatalf("click elsewhere reported %+v", got)
 			}
 		})
+	}
+}
+
+// Pointer events carry their own positions. Motion that arrives after a
+// release, or after a press, in the same frame must not move where the
+// release or press happened.
+func TestReleasePositionIsNotOverwrittenByLaterMotion(t *testing.T) {
+	ctx := New(WithScreenSize(101, 6), WithTheme(HUDTheme()))
+	val := 0.0
+	clicks := 0
+	var committed []float64
+	build := func() {
+		runFrame(ctx, func() {
+			ctx.SliderFloat("##s", &val, 0, 100, "")
+			if ctx.IsItemDeactivatedAfterEdit() {
+				committed = append(committed, val)
+			}
+			if ctx.ButtonSized("Go", 10, 1) {
+				clicks++
+			}
+		})
+	}
+	build()
+	ctx.ProcessInput(tea.MouseClickMsg{X: 10, Y: 0, Button: tea.MouseLeft})
+	build()
+	ctx.ProcessInput(tea.MouseMotionMsg{X: 40, Y: 0, Button: tea.MouseLeft})
+	ctx.ProcessInput(tea.MouseReleaseMsg{X: 70, Y: 0, Button: tea.MouseLeft})
+	ctx.ProcessInput(tea.MouseMotionMsg{X: 95, Y: 3})
+	build()
+	build()
+	if val != 70 || len(committed) != 1 || committed[0] != 70 {
+		t.Fatalf("val=%v committed=%v, want 70 and [70]", val, committed)
+	}
+
+	// A button released on, with the pointer then moving off before the frame.
+	ctx.ProcessInput(tea.MouseClickMsg{X: 2, Y: 1, Button: tea.MouseLeft})
+	build()
+	ctx.ProcessInput(tea.MouseReleaseMsg{X: 2, Y: 1, Button: tea.MouseLeft})
+	ctx.ProcessInput(tea.MouseMotionMsg{X: 60, Y: 4})
+	build()
+	if clicks != 1 {
+		t.Fatalf("release on the button followed by motion away: clicks=%d, want 1", clicks)
+	}
+	// And the reverse: released off the button, then moved back onto it.
+	ctx.ProcessInput(tea.MouseClickMsg{X: 2, Y: 1, Button: tea.MouseLeft})
+	build()
+	ctx.ProcessInput(tea.MouseReleaseMsg{X: 60, Y: 4, Button: tea.MouseLeft})
+	ctx.ProcessInput(tea.MouseMotionMsg{X: 2, Y: 1})
+	build()
+	if clicks != 1 {
+		t.Fatalf("release off the button followed by motion onto it: clicks=%d, want still 1", clicks)
+	}
+	// The next frame hovers where the pointer really is.
+	build()
+	if ctx.Input.MouseX != 2 || ctx.Input.MouseY != 1 {
+		t.Fatalf("pointer position lost: (%d,%d)", ctx.Input.MouseX, ctx.Input.MouseY)
+	}
+}
+
+func TestPressPositionIsNotOverwrittenByLaterMotion(t *testing.T) {
+	ctx := New(WithScreenSize(101, 6), WithTheme(HUDTheme()))
+	a, b := 0.0, 0.0
+	clicks := 0
+	build := func() {
+		runFrame(ctx, func() {
+			ctx.SliderFloat("##a", &a, 0, 100, "")
+			ctx.SliderFloat("##b", &b, 0, 100, "")
+			if ctx.ButtonSized("Go", 10, 1) {
+				clicks++
+			}
+		})
+	}
+	build()
+	// Press on slider a, then drag down across slider b before the frame.
+	ctx.ProcessInput(tea.MouseClickMsg{X: 10, Y: 0, Button: tea.MouseLeft})
+	ctx.ProcessInput(tea.MouseMotionMsg{X: 60, Y: 1, Button: tea.MouseLeft})
+	build()
+	if a != 60 || b != 0 {
+		t.Fatalf("press on the first slider then motion: a=%v b=%v, want 60 and 0", a, b)
+	}
+	ctx.ProcessInput(tea.MouseReleaseMsg{X: 60, Y: 1, Button: tea.MouseLeft})
+	build()
+
+	// A whole click on the button followed by motion away, in one frame.
+	ctx.ProcessInput(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
+	ctx.ProcessInput(tea.MouseReleaseMsg{X: 2, Y: 2, Button: tea.MouseLeft})
+	ctx.ProcessInput(tea.MouseMotionMsg{X: 80, Y: 5})
+	build()
+	if clicks != 1 {
+		t.Fatalf("click then motion away in one frame: clicks=%d, want 1", clicks)
+	}
+
+	// Hosts that set the fields directly have no event positions: current position is used.
+	press(ctx, 20, 1)
+	build()
+	release(ctx, 30, 1)
+	build()
+	if b != 30 {
+		t.Fatalf("directly written input: b=%v, want 30", b)
+	}
+}
+
+func TestPixelReleasePositionIsKept(t *testing.T) {
+	ctx := New(WithScreenSize(21, 2))
+	ctx.SetPixelMouse(10, 20)
+	val := 0.0
+	build := func() {
+		runFrame(ctx, func() { ctx.SliderFloat("##g", &val, 0, 1, "") })
+	}
+	build()
+	ctx.ProcessInput(tea.MouseClickMsg{X: 5, Y: 5, Button: tea.MouseLeft})
+	build()
+	ctx.ProcessInput(tea.MouseReleaseMsg{X: 107, Y: 5, Button: tea.MouseLeft})
+	ctx.ProcessInput(tea.MouseMotionMsg{X: 190, Y: 30})
+	build()
+	if !near(val, 0.51) {
+		t.Fatalf("pixel release at x=107 then motion: val=%v, want 0.51", val)
+	}
+}
+
+func TestBatchedNavCommandsKeepTheirMeaningAcrossFrames(t *testing.T) {
+	ctx := New(WithScreenSize(40, 8), WithTheme(HUDTheme()))
+	focused := ""
+	build := func() {
+		focused = ""
+		runFrame(ctx, func() {
+			for _, name := range []string{"A", "B", "C"} {
+				ctx.Button(name)
+				if ctx.IsItemFocused() {
+					focused = name
+				}
+			}
+		})
+	}
+	settle := func() {
+		for i := 0; i < 10; i++ {
+			build()
+			if !ctx.HasPendingInput() {
+				break
+			}
+		}
+		build()
+	}
+	build()
+	ctx.Nav(NavNext)
+	ctx.Nav(NavDown)
+	settle()
+	if focused != "B" {
+		t.Fatalf("NavNext then NavDown: focus on %q, want B", focused)
+	}
+	ctx.Nav(NavPrev)
+	ctx.Nav(NavDown)
+	ctx.Nav(NavDown)
+	settle()
+	if focused != "C" {
+		t.Fatalf("NavPrev, NavDown, NavDown: focus on %q, want C", focused)
+	}
+	// A plain Down key queued behind a Tab does not turn into navigation.
+	ctx.ClearFocus()
+	ctx.Input.AddKey(KeyTab)
+	ctx.Input.AddKey(KeyDown)
+	settle()
+	if focused != "A" {
+		t.Fatalf("Tab then a plain Down key: focus on %q, want A", focused)
+	}
+}
+
+func TestHasPendingInputCoversFocusChangesAtEndFrame(t *testing.T) {
+	ctx := New(WithScreenSize(40, 6))
+	var a string
+	commits := 0
+	build := func() {
+		runFrame(ctx, func() {
+			ctx.TextInput("##a", &a, 20)
+			if ctx.IsItemDeactivatedAfterEdit() {
+				commits++
+			}
+			ctx.Button("Next")
+		})
+	}
+	build()
+	_, id := ctx.GetID("##a")
+	ctx.SetFocus(id)
+	build()
+	if ctx.HasPendingInput() {
+		t.Fatalf("idle context reports pending input")
+	}
+	ctx.ProcessInput(tea.KeyPressMsg{Code: 'A', Text: "A"})
+	ctx.ProcessInput(tea.KeyPressMsg{Code: tea.KeyTab})
+	frames := 0
+	for {
+		build()
+		frames++
+		if !ctx.HasPendingInput() || frames > 5 {
+			break
+		}
+	}
+	if a != "A" || commits != 1 || frames != 2 {
+		t.Fatalf("A then Tab: value=%q commits=%d frames=%d, want A, 1 and 2", a, commits, frames)
+	}
+	// Escape also moves focus at the end of the frame.
+	ctx.SetFocus(id)
+	build()
+	ctx.ProcessInput(tea.KeyPressMsg{Code: 'B', Text: "B"})
+	build()
+	if ctx.HasPendingInput() {
+		t.Fatalf("typing alone reports pending input")
 	}
 }

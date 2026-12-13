@@ -365,7 +365,7 @@ func (ctx *Context) slider(label string, value *float64, minVal, maxVal float64,
 		fineID := hashString(id, "##fine")
 		anchorXID := hashString(id, "##finex")
 		anchorValID := hashString(id, "##finev")
-		fx := ctx.Input.mouseCellX()
+		fx := ctx.Input.dragCellX()
 		span := float64(max(1, trackRect.W-1))
 		if ctx.Input.Shift && !ctx.Input.MousePressed {
 			// Precision mode: ten times finer, measured from where Shift went
@@ -568,7 +568,8 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 	}
 	if ctx.dragging(id) {
 		// Place the cursor at the rune under the mouse.
-		target := ctx.Input.MouseX - inner.X
+		dragX, _ := ctx.Input.dragPos()
+		target := dragX - inner.X
 		cur = off
 		for x := 0; cur < len(runes); cur++ {
 			w := runeCells(runes[cur])
