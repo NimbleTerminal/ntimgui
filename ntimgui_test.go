@@ -106,6 +106,41 @@ func TestLayoutHorizontalAndSameLine(t *testing.T) {
 	if secondRect.Y != firstRect.Y || secondRect.X <= firstRect.Right() {
 		t.Fatalf("expected SameLine to place Second (%+v) on same row as First (%+v)", secondRect, firstRect)
 	}
+
+	// A multi-row widget (e.g. ListBox) must not leak its LineHeight onto the
+	// vertical advance of subsequent 1-row widgets, while mixed-height SameLine
+	// rows must still advance by max(row heights).
+	sel := 0
+	ctx.ListBox("Meshes", &sel, []string{"a", "b", "c"}, 6)
+	listRect := ctx.LastWidgetRect
+	ctx.CollapsingHeader("Camera", true)
+	hdrRect := ctx.LastWidgetRect
+	ctx.Button("Sky")
+	skyRect := ctx.LastWidgetRect
+	if hdrRect.Y != listRect.Bottom() {
+		t.Fatalf("CollapsingHeader Y = %d, want listRect.Bottom() = %d", hdrRect.Y, listRect.Bottom())
+	}
+	if skyRect.Y != hdrRect.Bottom() {
+		t.Fatalf("Button after CollapsingHeader Y = %d, want hdrRect.Bottom() = %d (leaked previous ListBox LineHeight)", skyRect.Y, hdrRect.Bottom())
+	}
+
+	// Tall widget followed by SameLine short widget advances by tall height.
+	tall := ctx.AllocateRect(10, 4)
+	ctx.SameLine()
+	short := ctx.AllocateRect(8, 1)
+	afterMixed := ctx.AllocateRect(8, 1)
+	if short.Y != tall.Y || afterMixed.Y != tall.Bottom() {
+		t.Fatalf("mixed SameLine tall->short layout wrong: tall=%+v short=%+v after=%+v", tall, short, afterMixed)
+	}
+
+	// Short widget followed by SameLine tall widget also advances by tall height.
+	short2 := ctx.AllocateRect(8, 1)
+	ctx.SameLine()
+	tall2 := ctx.AllocateRect(10, 3)
+	afterMixed2 := ctx.AllocateRect(8, 1)
+	if tall2.Y != short2.Y || afterMixed2.Y != tall2.Bottom() {
+		t.Fatalf("mixed SameLine short->tall layout wrong: short=%+v tall=%+v after=%+v", short2, tall2, afterMixed2)
+	}
 	ctx.EndFrame()
 }
 

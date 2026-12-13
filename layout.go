@@ -66,11 +66,13 @@ func (ctx *Context) AllocateRect(width, height int) Rect {
 		height = 0
 	}
 
+	wasSameLine := false
 	var x, y int
 	if l.SameLineReq && !l.LastRect.Empty() {
 		x = l.LastRect.Right() + max(1, l.SpacingX)
 		y = l.LastRect.Y
 		l.SameLineReq = false
+		wasSameLine = true
 	} else if l.Flow == FlowHorizontal {
 		x = l.Cursor.X
 		y = l.Cursor.Y
@@ -94,13 +96,13 @@ func (ctx *Context) AllocateRect(width, height int) Rect {
 			l.LineHeight = height
 		}
 	} else {
-		rowBottom := r.Bottom()
-		if l.LineHeight > 0 && l.Cursor.Y+l.LineHeight > rowBottom {
-			rowBottom = l.Cursor.Y + l.LineHeight
+		lineH := height
+		if wasSameLine && l.LineHeight > lineH {
+			lineH = l.LineHeight
 		}
+		l.LineHeight = lineH
 		l.Cursor.X = l.Bounds.X + l.Indent
-		l.Cursor.Y = rowBottom + l.SpacingY
-		l.LineHeight = height
+		l.Cursor.Y = y + lineH + l.SpacingY
 	}
 	return r
 }
@@ -178,6 +180,7 @@ func (ctx *Context) CursorPos() Point {
 func (ctx *Context) SetCursorPos(p Point) {
 	l := ctx.currentLayout()
 	l.Cursor = p
+	l.LineHeight = 0
 	l.SameLineReq = false
 }
 
