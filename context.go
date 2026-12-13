@@ -128,6 +128,7 @@ func (ctx *Context) ScreenSize() (width, height int) {
 func (ctx *Context) BeginFrame() {
 	ctx.inFrame = true
 	ctx.frame++
+	ctx.Input.holdAfterFocusMove()
 	ctx.escapeUsed = false
 	ctx.grabFocus = false
 	ctx.inMenuBar = false
@@ -292,7 +293,15 @@ func (ctx *Context) IsItemHovered() bool {
 // Active this frame (the mouse button went down on it).
 func (ctx *Context) IsItemActivated() bool {
 	id := ctx.LastWidgetID
-	return id != 0 && ctx.Active == id && ctx.lastFrameActive != id
+	return id != 0 && ctx.lastFrameActive != id && (ctx.Active == id || ctx.clickedWithinFrame(id))
+}
+
+// clickedWithinFrame reports whether widget id was pressed and released in
+// this one frame and has already cleared Active itself, as click widgets do.
+// A widget is only Hot on a press frame if it took the press.
+func (ctx *Context) clickedWithinFrame(id ID) bool {
+	in := &ctx.Input
+	return in.MousePressed && in.MouseReleased && ctx.Hot == id && ctx.Active != id
 }
 
 // IsItemDeactivated reports whether the most recently declared widget stopped
@@ -311,7 +320,7 @@ func (ctx *Context) IsItemDeactivated() bool {
 	}
 	// A click widget clears Active itself on release; a cancelled drag was
 	// cleared before this frame began.
-	return ctx.lastFrameActive == id
+	return ctx.lastFrameActive == id || ctx.clickedWithinFrame(id)
 }
 
 // activeEnds reports whether EndFrame will clear Active this frame.
@@ -342,7 +351,11 @@ func (ctx *Context) IsItemDeactivatedAfterEdit() bool {
 		if ctx.Active == id {
 			return ctx.activeEdited == id
 		}
-		return ctx.prevEdited
+		if ctx.lastFrameActive == id {
+			return ctx.prevEdited
+		}
+		// Pressed and released within this frame: only this frame's edit counts.
+		return ctx.editedThisFrame == id
 	}
 	// An edit made without a mouse activation (keyboard) is complete at once.
 	return ctx.editedThisFrame == id && ctx.Active != id && ctx.noAutoCommit != id
@@ -389,6 +402,15 @@ func (ctx *Context) WantCaptureKeyboard() bool {
 	return ctx.editingText || len(ctx.openPopups) > 0
 }
 
+// HasPendingInput reports whether input is waiting for another frame. Keys
+// and text that arrive after a Tab or Shift+Tab in the same frame belong to
+// the widget that Tab moves focus to, so they are held until the frame in
+// which it has focus. A host that only runs a frame when an event arrives
+// should run another while this is true.
+func (ctx *Context) HasPendingInput() bool {
+	return ctx.Input.carried || len(ctx.Input.held) > 0
+}
+
 // arrowsMoveFocus reports whether unused Up/Down keys move keyboard focus.
 func (ctx *Context) arrowsMoveFocus() bool {
 	return len(ctx.openPopups) > 0 || ctx.navArrows || ctx.arrowNav
@@ -410,7 +432,10 @@ func (ctx *Context) markEdited(id ID) {
 // that opened earlier in the frame ends the drag at once; Active itself is
 // cleared at the next BeginFrame so the widget sees a normal deactivation.
 func (ctx *Context) dragging(id ID) bool {
-	return ctx.Active == id && !ctx.cancelActive && (ctx.Input.MouseDown || ctx.Input.MousePressed)
+	// The release frame counts: the pointer may have moved since the last
+	// frame, and that final position is where the drag ended.
+	in := &ctx.Input
+	return ctx.Active == id && !ctx.cancelActive && (in.MouseDown || in.MousePressed || in.MouseReleased)
 }
 
 func (ctx *Context) registerFocusable(id ID) {

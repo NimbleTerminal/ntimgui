@@ -1045,3 +1045,185 @@ func TestTextInputOrderedInputAPI(t *testing.T) {
 		t.Fatalf("mixed: value = %q, want %q", w.value, "olAB")
 	}
 }
+
+// The pointer position that arrives with the release is part of the drag.
+func TestDragUsesThePointerPositionOfTheReleaseFrame(t *testing.T) {
+	ctx := New(WithScreenSize(101, 12))
+	val := 0.0
+	var committed []float64
+	var panel Rect
+	build := func() {
+		runFrame(ctx, func() {
+			ctx.SliderFloat("##s", &val, 0, 100, "")
+			if ctx.IsItemDeactivatedAfterEdit() {
+				committed = append(committed, val)
+			}
+			ctx.BeginPanel("P", NewRect(0, 2, 20, 6))
+			panel = ctx.panelStack[len(ctx.panelStack)-1].bounds
+			ctx.EndPanel()
+		})
+	}
+	build()
+	press(ctx, 10, 0)
+	build()
+	// Motion to 70 and the release both arrive before the next frame.
+	release(ctx, 70, 0)
+	build()
+	build()
+	if val != 70 || len(committed) != 1 || committed[0] != 70 {
+		t.Fatalf("val=%v committed=%v, want 70 and [70]", val, committed)
+	}
+
+	// The same for a panel dragged by its title bar.
+	press(ctx, 8, 2)
+	build()
+	release(ctx, 18, 5)
+	build()
+	build()
+	if panel.X != 10 || panel.Y != 5 {
+		t.Fatalf("panel at (%d,%d) after a drag released at its end point, want (10,5)", panel.X, panel.Y)
+	}
+}
+
+func TestBatchedInputAfterTabGoesToTheNextField(t *testing.T) {
+	typ := func(r rune) tea.Msg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
+	tab := tea.KeyPressMsg{Code: tea.KeyTab}
+	shiftTab := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	for _, tc := range []struct {
+		name          string
+		msgs          []tea.Msg
+		a, b, c       string
+		frames        int
+		commitA, comB int
+	}{
+		{"A Tab B", []tea.Msg{typ('A'), tab, typ('B')}, "A", "B", "", 2, 1, 0},
+		{"A Tab B Tab C", []tea.Msg{typ('A'), tab, typ('B'), tab, typ('C')}, "A", "B", "C", 3, 1, 1},
+		{"Tab Tab X", []tea.Msg{tab, tab, typ('X')}, "", "", "X", 3, 0, 0},
+		{"A Tab B ShiftTab C", []tea.Msg{typ('A'), tab, typ('B'), shiftTab, typ('C')}, "AC", "B", "", 3, 1, 1},
+		{"trailing Tab", []tea.Msg{typ('A'), tab}, "A", "", "", 1, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := New(WithScreenSize(40, 6))
+			var a, b, c string
+			commitA, commitB := 0, 0
+			build := func() {
+				runFrame(ctx, func() {
+					ctx.TextInput("##a", &a, 20)
+					if ctx.IsItemDeactivatedAfterEdit() {
+						commitA++
+					}
+					ctx.TextInput("##b", &b, 20)
+					if ctx.IsItemDeactivatedAfterEdit() {
+						commitB++
+					}
+					ctx.TextInput("##c", &c, 20)
+				})
+			}
+			build()
+			_, id := ctx.GetID("##a")
+			ctx.SetFocus(id)
+			build()
+			for _, m := range tc.msgs {
+				ctx.ProcessInput(m)
+			}
+			// One frame per focus move: input after a Tab waits for the
+			// frame in which the next widget has focus.
+			frames := 0
+			for {
+				build()
+				frames++
+				if !ctx.HasPendingInput() || frames > 10 {
+					break
+				}
+			}
+			if frames != tc.frames {
+				t.Errorf("took %d frames, want %d", frames, tc.frames)
+			}
+			build()
+			if a != tc.a || b != tc.b || c != tc.c {
+				t.Fatalf("fields = %q %q %q, want %q %q %q", a, b, c, tc.a, tc.b, tc.c)
+			}
+			if commitA != tc.commitA || commitB != tc.comB {
+				t.Errorf("commits a=%d b=%d, want %d and %d", commitA, commitB, tc.commitA, tc.comB)
+			}
+		})
+	}
+}
+
+func TestDirectlyWrittenInputIsNotSplitAtTab(t *testing.T) {
+	// Without arrival order there is nothing to split on; behave as before.
+	ctx := New(WithScreenSize(40, 6))
+	var a, b string
+	build := func() {
+		runFrame(ctx, func() {
+			ctx.TextInput("##a", &a, 20)
+			ctx.TextInput("##b", &b, 20)
+		})
+	}
+	build()
+	_, id := ctx.GetID("##a")
+	ctx.SetFocus(id)
+	build()
+	ctx.Input.Keys = append(ctx.Input.Keys, KeyTab)
+	ctx.Input.Text = "AB"
+	build()
+	if ctx.HasPendingInput() {
+		t.Fatalf("directly written input was held back")
+	}
+	build()
+	if a != "AB" || b != "" {
+		t.Fatalf("fields = %q %q, want %q and empty", a, b, "AB")
+	}
+}
+
+func TestSingleFrameClickReportsFullLifecycle(t *testing.T) {
+	oneFrameClick := func(ctx *Context, x, y int) {
+		ctx.Input.SetMousePos(x, y)
+		ctx.Input.MousePressed, ctx.Input.MouseReleased, ctx.Input.MouseDown = true, true, false
+	}
+	on, tab, sel := false, 0, 0
+	for _, tc := range []struct {
+		name      string
+		draw      func(ctx *Context) bool
+		x, y      int
+		wantEdit  bool
+		wantValue func() bool
+	}{
+		{"Checkbox", func(ctx *Context) bool { return ctx.Checkbox("On", &on) }, 1, 0, true, func() bool { return on }},
+		{"Button", func(ctx *Context) bool { return ctx.Button("Go") }, 1, 0, false, func() bool { return true }},
+		{"TabBar", func(ctx *Context) bool { return ctx.TabBar("t", &tab, []string{"One", "Two"}) }, 9, 0, true, func() bool { return tab == 1 }},
+		{"Combo", func(ctx *Context) bool { return ctx.Combo("##c", &sel, []string{"x", "y"}) }, 8, 0, true, func() bool { return sel == 1 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := New(WithScreenSize(40, 4), WithTheme(HUDTheme()))
+			var got lifecycle
+			var result bool
+			build := func() {
+				runFrame(ctx, func() {
+					result = tc.draw(ctx)
+					got = queryLifecycle(ctx)
+				})
+			}
+			build()
+			oneFrameClick(ctx, tc.x, tc.y)
+			build()
+			if !result || !tc.wantValue() {
+				t.Fatalf("one-frame click did not act (result=%v)", result)
+			}
+			want := lifecycle{activated: true, deactivated: true, edited: tc.wantEdit, afterEdit: tc.wantEdit}
+			if got != want {
+				t.Fatalf("one-frame click lifecycle = %+v, want %+v", got, want)
+			}
+			build()
+			if got != (lifecycle{}) {
+				t.Fatalf("frame after = %+v, want nothing", got)
+			}
+			// A one-frame click somewhere else reports nothing for this widget.
+			oneFrameClick(ctx, 35, 3)
+			build()
+			if got != (lifecycle{}) {
+				t.Fatalf("click elsewhere reported %+v", got)
+			}
+		})
+	}
+}

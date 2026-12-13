@@ -129,7 +129,7 @@ func (ctx *Context) BeginPanel(title string, bounds Rect, opts ...PanelOption) b
 		}
 	}
 
-	if cfg.Draggable && ctx.dragging(dragID) && ctx.Input.MouseDown {
+	if cfg.Draggable && ctx.dragging(dragID) {
 		off := ctx.Storage.Point(dragOffID, Point{})
 		newX := ctx.Input.MouseX - off.X
 		newY := ctx.Input.MouseY - off.Y

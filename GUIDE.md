@@ -515,6 +515,10 @@ ui.SetPixelMouse(cellW, cellH)
 one frame is applied in that order. Input written to the fields directly still works,
 with keys applied before text.
 
+Input that arrives after a Tab in the same frame is meant for the widget Tab moves to,
+so it is held for the next frame. If your host only builds a frame when an event
+arrives, build another while `ui.HasPendingInput()` is true.
+
 **Keyboard.** Tab and Shift+Tab move focus through every widget. Enter or Space
 activates the focused one. Left/Right adjust sliders and selectors, Up/Down move within
 a `ListBox`. Call `ui.SetArrowKeyNavigation(true)` to let Up/Down that the focused

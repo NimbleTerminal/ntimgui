@@ -72,6 +72,10 @@ type InputState struct {
 	// came before or after a paste in the same frame.
 	events            []inputEvent
 	evKeys, evTextLen int
+	// held is input that arrived after a Tab in the same frame. It is queued
+	// again for the next frame, when the newly focused widget can take it.
+	held    []inputEvent
+	carried bool // the current queue holds input carried over from held
 }
 
 type inputEvent struct {
@@ -117,6 +121,44 @@ func (in *InputState) ResetFrame() {
 	in.Text = ""
 	in.events = in.events[:0]
 	in.evKeys, in.evTextLen = 0, 0
+
+	// Input held back behind a focus move becomes the next frame's input.
+	in.carried = len(in.held) > 0
+	for _, ev := range in.held {
+		if ev.text != "" {
+			in.AddText(ev.text)
+		} else {
+			in.AddKey(ev.key)
+		}
+	}
+	in.held = in.held[:0]
+}
+
+// holdAfterFocusMove sets aside the input that follows the first Tab or
+// Shift+Tab of the frame. Focus moves at the end of the frame, so what was
+// typed after the Tab is meant for the widget focused next, not this one.
+// It only applies when the arrival order is known.
+func (in *InputState) holdAfterFocusMove() {
+	events, ok := in.ordered()
+	if !ok {
+		return
+	}
+	keys, textLen := 0, 0
+	for i, ev := range events {
+		if ev.text != "" {
+			textLen += len(ev.text)
+			continue
+		}
+		keys++
+		if (ev.key == KeyTab || ev.key == KeyShiftTab) && i+1 < len(events) {
+			in.held = append(in.held[:0], events[i+1:]...)
+			in.events = events[:i+1]
+			in.Keys = in.Keys[:keys]
+			in.Text = in.Text[:textLen]
+			in.evKeys, in.evTextLen = keys, textLen
+			return
+		}
+	}
 }
 
 // KeyPressed reports whether k was pressed during the current frame.
