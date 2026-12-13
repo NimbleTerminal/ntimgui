@@ -4,13 +4,11 @@ package ntimgui
 
 import (
 	"image"
-	"image/color"
 	"image/draw"
 	"math"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
-	"golang.org/x/image/math/fixed"
 )
 
 // RasterOption configures a RasterBackend.
@@ -216,121 +214,6 @@ func (b *RasterBackend) drawRasterBox(dst draw.Image, pxBounds, pxClip image.Rec
 	}
 }
 
-func (b *RasterBackend) drawRasterText(dst draw.Image, pxBounds, pxClip image.Rectangle, text string, align Align, fg RGBA) {
-	if text == "" || fg.A == 0 {
-		return
-	}
-	vis := pxBounds.Intersect(pxClip)
-	if vis.Empty() {
-		return
-	}
-
-	const glyphW = 7
-	runes := []rune(text)
-	adv := len(runes) * glyphW
-	metrics := b.face.Metrics()
-	ascent := metrics.Ascent.Ceil()
-	descent := metrics.Descent.Ceil()
-	fontH := ascent + descent
-
-	x := pxBounds.Min.X
-	switch align {
-	case AlignCenter:
-		x = pxBounds.Min.X + (pxBounds.Dx()-adv)/2
-	case AlignRight:
-		x = pxBounds.Max.X - adv
-	}
-	topY := pxBounds.Min.Y + (pxBounds.Dy()-fontH)/2
-	baseY := topY + ascent
-	midY := pxBounds.Min.Y + pxBounds.Dy()/2
-
-	clippedDst := &clippedImage{
-		dst:  dst,
-		clip: vis,
-	}
-	d := &font.Drawer{
-		Dst:  clippedDst,
-		Src:  image.NewUniform(color.NRGBA(fg)),
-		Face: b.face,
-	}
-
-	for _, r := range runes {
-		cx := x + glyphW/2
-		switch r {
-		case '▾': // Downward triangle
-			for row := 0; row < 4; row++ {
-				for dx := -(3 - row); dx <= (3 - row); dx++ {
-					if image.Pt(cx+dx, midY-1+row).In(vis) {
-						blendPixel(dst, cx+dx, midY-1+row, fg)
-					}
-				}
-			}
-		case '▸': // Rightward triangle
-			for col := 0; col < 4; col++ {
-				for dy := -(3 - col); dy <= (3 - col); dy++ {
-					if image.Pt(cx-1+col, midY+dy).In(vis) {
-						blendPixel(dst, cx-1+col, midY+dy, fg)
-					}
-				}
-			}
-		case '◂': // Leftward triangle
-			for col := 0; col < 4; col++ {
-				for dy := -(3 - col); dy <= (3 - col); dy++ {
-					if image.Pt(cx+1-col, midY+dy).In(vis) {
-						blendPixel(dst, cx+1-col, midY+dy, fg)
-					}
-				}
-			}
-		case '●', '◉': // Filled circle
-			for dy := -3; dy <= 3; dy++ {
-				for dx := -3; dx <= 3; dx++ {
-					if dx*dx+dy*dy <= 10 && image.Pt(cx+dx, midY+dy).In(vis) {
-						blendPixel(dst, cx+dx, midY+dy, fg)
-					}
-				}
-			}
-		case '○': // Hollow circle
-			for dy := -3; dy <= 3; dy++ {
-				for dx := -3; dx <= 3; dx++ {
-					d2 := dx*dx + dy*dy
-					if d2 >= 5 && d2 <= 11 && image.Pt(cx+dx, midY+dy).In(vis) {
-						blendPixel(dst, cx+dx, midY+dy, fg)
-					}
-				}
-			}
-		case '─': // Horizontal bar
-			for dx := 0; dx < glyphW; dx++ {
-				if image.Pt(x+dx, midY).In(vis) {
-					blendPixel(dst, x+dx, midY, fg)
-				}
-			}
-		case '▏': // Vertical cursor bar
-			for y := topY + 1; y < topY+fontH-1; y++ {
-				if image.Pt(x+1, y).In(vis) {
-					blendPixel(dst, x+1, y, fg)
-				}
-			}
-		case '°': // Degree ring
-			degY := topY + 3
-			for dy := -2; dy <= 2; dy++ {
-				for dx := -2; dx <= 2; dx++ {
-					d2 := dx*dx + dy*dy
-					if d2 >= 2 && d2 <= 5 && image.Pt(cx+dx, degY+dy).In(vis) {
-						blendPixel(dst, cx+dx, degY+dy, fg)
-					}
-				}
-			}
-		case '█': // Full block swatch
-			blockRect := image.Rect(x, topY+1, x+glyphW, topY+fontH-1)
-			fillRectAlpha(dst, blockRect.Intersect(vis), fg)
-		default:
-			d.Dot = fixed.P(x, baseY)
-			d.DrawString(string(r))
-		}
-		x += glyphW
-	}
-}
-
 func (b *RasterBackend) drawRasterLine(dst draw.Image, pxBounds, pxClip image.Rectangle, style WidgetStyle) {
 	col := style.Border
 	if col.IsZero() {
@@ -454,19 +337,5 @@ func (b *RasterBackend) drawRasterSparkline(dst draw.Image, pxBounds, pxClip ima
 	if overlay != "" {
 		headerRect := image.Rect(plotRect.Min.X+4, plotRect.Min.Y+1, plotRect.Max.X-4, min(plotRect.Max.Y, plotRect.Min.Y+b.cellH))
 		b.drawRasterText(dst, headerRect, pxClip, overlay, AlignRight, style.FG)
-	}
-}
-
-type clippedImage struct {
-	dst  draw.Image
-	clip image.Rectangle
-}
-
-func (c *clippedImage) ColorModel() color.Model { return c.dst.ColorModel() }
-func (c *clippedImage) Bounds() image.Rectangle { return c.clip }
-func (c *clippedImage) At(x, y int) color.Color { return c.dst.At(x, y) }
-func (c *clippedImage) Set(x, y int, col color.Color) {
-	if image.Pt(x, y).In(c.clip) {
-		c.dst.Set(x, y, col)
 	}
 }

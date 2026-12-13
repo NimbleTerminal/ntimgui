@@ -22,8 +22,12 @@
 - Sliders move ten times finer while Shift is held during a drag (`InputState.Shift`, set from mouse events by `ProcessInput`), and a slider that is both focused and hovered steps with the mouse wheel.
 - `Context.Nav` and the `NavAction` commands (`NavNext`, `NavPrev`, `NavUp`, `NavDown`, `NavLeft`, `NavRight`, `NavActivate`, `NavCancel`) drive focus and widgets from any device, such as a gamepad D-pad with A and B, without ntimgui depending on a gamepad library. `SetArrowKeyNavigation` lets Up/Down keys that a widget does not use move focus.
 
+- `RasterBackend` draws common TUI symbols procedurally at any cell size instead of the font's missing-glyph box: `◆ ◇ ◐ ◑ ◌ … ✓ ✕ ▲ ▼ ▴ ▾ ▸ ◂ ● ○ °`, block elements (`█ ▀ ▄ ▌ ▐ ░ ▒ ▓` and the eighth blocks), and light, heavy, rounded and double box-drawing characters. Heavy and double lines are both drawn as thick lines.
+
 ### Changed
 
+- `RasterBackend` text is locked to the cell grid: each rune is centered in its own cell (two cells for wide runes) instead of advancing by a fixed 7 pixels, so text columns match `GlyphBackend` and hit-test rectangles at every cell size. Centered and right-aligned text now lands on the same columns as in the glyph backend. At the default 9x18 cell this spaces letters 2 pixels wider than before.
+- `RasterBackend` enlarges the built-in 7x13 font by whole multiples when the cell allows (2x at 18x36 and 20x40), so text is no longer tiny on HiDPI cells. A face set with `WithFontFace` is drawn at its own size.
 - The selected tab of a `TabBar` shows keyboard focus as `▸[Tab]`; before, focus on the selected tab was invisible.
 - `TextInput` draws a block cursor on the cell being edited instead of appending a `▏` glyph, and clicking in the field places the cursor at the clicked cell rather than always editing at the end.
 - `LayerOverlay` moved from value 2 to 3 to make room for `LayerPopup`. Code that uses the named constants is unaffected.
