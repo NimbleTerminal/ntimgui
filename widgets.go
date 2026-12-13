@@ -300,7 +300,20 @@ func (ctx *Context) RadioButtonInt(label string, current *int, buttonValue int) 
 }
 
 // SliderFloat evaluates a horizontal floating-point slider and returns true when modified.
+//
+// Dragging sets the value from the mouse position, with sub-cell precision
+// when the host supplies pixel coordinates (InputState.SetMousePixelPos or
+// Context.SetPixelMouse). Holding Shift while dragging moves the value ten
+// times finer. Left/Right step a focused slider by a twentieth of its range,
+// and the mouse wheel steps a slider that is both focused and hovered by a
+// hundredth.
 func (ctx *Context) SliderFloat(label string, value *float64, minVal, maxVal float64, format string) bool {
+	return ctx.slider(label, value, minVal, maxVal, format, 0)
+}
+
+// slider implements SliderFloat and SliderInt. wheelStep is the value change
+// per wheel tick, or 0 for a hundredth of the range.
+func (ctx *Context) slider(label string, value *float64, minVal, maxVal float64, format string, wheelStep float64) bool {
 	display, id := ctx.GetID(label)
 	if format == "" {
 		format = "%.2f"
@@ -337,18 +350,38 @@ func (ctx *Context) SliderFloat(label string, value *float64, minVal, maxVal flo
 
 	changed := false
 	if ctx.Active == id && (ctx.Input.MouseDown || ctx.Input.MousePressed) {
-		var t float64
-		if trackRect.W <= 1 {
-			t = 0
+		// The thumb travels between the centres of the first and last cells.
+		dragID := hashString(id, "##dragx")
+		fx := ctx.Input.mouseCellX()
+		span := float64(max(1, trackRect.W-1))
+		var newVal float64
+		if ctx.Input.Shift && !ctx.Input.MousePressed {
+			// Precision mode: move relative to the last position, ten times finer.
+			newVal = val + (fx-ctx.Storage.Float(dragID, fx))/span*(maxVal-minVal)*0.1
 		} else {
-			t = float64(ctx.Input.MouseX-trackRect.X) / float64(trackRect.W-1)
+			t := 0.0
+			if trackRect.W > 1 {
+				t = (fx - (float64(trackRect.X) + 0.5)) / span
+			}
+			newVal = minVal + max(0, min(1, t))*(maxVal-minVal)
 		}
-		t = max(0, min(1, t))
-		newVal := minVal + t*(maxVal-minVal)
+		ctx.Storage.SetFloat(dragID, fx)
+		newVal = max(minVal, min(maxVal, newVal))
 		if math.Abs(newVal-val) > 1e-9 {
 			val = newVal
 			changed = true
 		}
+	}
+
+	if ctx.Focus == id && ctx.Hot == id && ctx.Input.WheelY != 0 && !ctx.wheelUsed {
+		// Only a slider that was deliberately focused takes the wheel, so
+		// scrolling a panel past its sliders does not change them.
+		ctx.wheelUsed = true
+		if wheelStep <= 0 {
+			wheelStep = (maxVal - minVal) / 100
+		}
+		val = max(minVal, min(maxVal, val-float64(ctx.Input.WheelY)*wheelStep))
+		changed = true
 	}
 
 	if ctx.Focus == id {
@@ -390,7 +423,7 @@ func (ctx *Context) SliderInt(label string, value *int, minVal, maxVal int) bool
 		val = *value
 	}
 	fval := float64(val)
-	if ctx.SliderFloat(label, &fval, float64(minVal), float64(maxVal), "%.0f") {
+	if ctx.slider(label, &fval, float64(minVal), float64(maxVal), "%.0f", 1) {
 		newInt := int(math.Round(fval))
 		newInt = max(minVal, min(maxVal, newInt))
 		if value != nil && *value != newInt {

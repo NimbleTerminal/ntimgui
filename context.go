@@ -68,13 +68,16 @@ type Context struct {
 	menuBarRect    Rect
 
 	// Scrolling.
-	wheelUsed   bool // a scroll region or list consumed this frame's wheel
-	pageKeyUsed bool // a scroll region consumed this frame's PageUp/PageDown
-	upDownUsed  bool // a widget consumed this frame's Up/Down
-	focusIndex  int  // index in focusOrder of the focused widget, or -1
-	focusRect   Rect // rectangle of the focused widget this frame
-	revealFocus bool // focus moved by keyboard last frame; scroll it into view
-	focusByKey  bool // set at EndFrame to request revealFocus next frame
+	wheelUsed                bool // a scroll region or list consumed this frame's wheel
+	pageKeyUsed              bool // a scroll region consumed this frame's PageUp/PageDown
+	upDownUsed               bool // a widget consumed this frame's Up/Down
+	navArrows                bool // a Nav command asked unused Up/Down to move focus
+	arrowNav                 bool // SetArrowKeyNavigation
+	pixelMouseW, pixelMouseH int  // SetPixelMouse
+	focusIndex               int  // index in focusOrder of the focused widget, or -1
+	focusRect                Rect // rectangle of the focused widget this frame
+	revealFocus              bool // focus moved by keyboard last frame; scroll it into view
+	focusByKey               bool // set at EndFrame to request revealFocus next frame
 }
 
 // New constructs a new immediate-mode UI Context.
@@ -188,9 +191,13 @@ func (ctx *Context) EndFrame() {
 		} else if ctx.arrowsMoveFocus() && !ctx.upDownUsed {
 			// Up/Down that no widget used walk the focus order without wrapping.
 			idx := slices.Index(ctx.focusOrder, ctx.Focus)
+			last := len(ctx.focusOrder) - 1
 			if ctx.Input.KeyPressed(KeyDown) {
-				ctx.Focus = ctx.focusOrder[min(idx+1, len(ctx.focusOrder)-1)]
+				ctx.Focus = ctx.focusOrder[min(idx+1, last)]
 			} else if ctx.Input.KeyPressed(KeyUp) {
+				if idx < 0 {
+					idx = last + 1
+				}
 				ctx.Focus = ctx.focusOrder[max(idx-1, 0)]
 			}
 		}
@@ -212,6 +219,7 @@ func (ctx *Context) EndFrame() {
 		ctx.Active = 0
 	}
 
+	ctx.navArrows = false
 	ctx.Input.ResetFrame()
 }
 
@@ -351,7 +359,7 @@ func (ctx *Context) WantCaptureKeyboard() bool {
 
 // arrowsMoveFocus reports whether unused Up/Down keys move keyboard focus.
 func (ctx *Context) arrowsMoveFocus() bool {
-	return len(ctx.openPopups) > 0
+	return len(ctx.openPopups) > 0 || ctx.navArrows || ctx.arrowNav
 }
 
 // markEdited records that the widget id changed its value this frame.

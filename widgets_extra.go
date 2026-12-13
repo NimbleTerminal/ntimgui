@@ -56,6 +56,11 @@ func (ctx *Context) TabBar(label string, active *int, tabs []string) bool {
 		var style WidgetStyle
 		var text string
 		switch {
+		case i == cur && ctx.Focus == id:
+			// The selected tab keeps its Active colors, so mark focus in the text.
+			style = ctx.Theme.Active
+			style.Underline = true
+			text = "▸[" + display + "]"
 		case i == cur:
 			style = ctx.Theme.Active
 			text = "▸ " + display + " "

@@ -42,6 +42,12 @@ type InputState struct {
 	// When HasPixelPos is false, they are derived from MouseX/MouseY during hit-testing.
 	MousePixelX, MousePixelY int
 	HasPixelPos              bool
+	// CellPixelW and CellPixelH are the cell size given with the pixel position.
+	CellPixelW, CellPixelH int
+
+	// Shift is true while the Shift modifier is held, as last reported by a
+	// mouse event. Dragging a slider with Shift held moves it ten times finer.
+	Shift bool
 
 	// MouseDown is true while the primary mouse button is held down.
 	MouseDown bool
@@ -87,17 +93,107 @@ func (in *InputState) KeyPressed(k KeyCode) bool {
 func (in *InputState) SetMousePos(x, y int) {
 	in.MouseX = x - in.OffsetX
 	in.MouseY = y - in.OffsetY
+	in.HasPixelPos = false
 }
 
-// SetMousePixelPos updates optional pixel-level mouse coordinates alongside cell coordinates.
+// mouseCellX returns the mouse X position in fractional cells: sub-cell
+// precise when a pixel position is known, otherwise the centre of the cell.
+func (in *InputState) mouseCellX() float64 {
+	if in.HasPixelPos && in.CellPixelW > 0 {
+		return float64(in.MousePixelX)/float64(in.CellPixelW) - float64(in.OffsetX)
+	}
+	return float64(in.MouseX) + 0.5
+}
+
+// SetMousePixelPos updates the cursor from pixel coordinates and the pixel size
+// of one cell. Layout and hit-testing still use the derived cell coordinates;
+// continuous widgets such as SliderFloat use the sub-cell position while
+// dragging. A later SetMousePos call returns to whole-cell precision.
 func (in *InputState) SetMousePixelPos(px, py, cellW, cellH int) {
 	in.MousePixelX = px
 	in.MousePixelY = py
-	in.HasPixelPos = true
+	in.CellPixelW, in.CellPixelH = cellW, cellH
+	in.HasPixelPos = cellW > 0 && cellH > 0
 	if cellW > 0 && cellH > 0 {
 		in.MouseX = px/cellW - in.OffsetX
 		in.MouseY = py/cellH - in.OffsetY
 	}
+}
+
+// SetPixelMouse tells ProcessInput that Bubble Tea mouse events carry pixel
+// coordinates (SGR-pixel mouse mode, or a host window) for cells of
+// (cellW, cellH) pixels. Pass zero to return to cell coordinates.
+func (ctx *Context) SetPixelMouse(cellW, cellH int) {
+	ctx.pixelMouseW, ctx.pixelMouseH = max(0, cellW), max(0, cellH)
+}
+
+func (ctx *Context) setMouse(ev tea.Mouse) {
+	ctx.Input.Shift = ev.Mod&tea.ModShift != 0
+	if ctx.pixelMouseW > 0 && ctx.pixelMouseH > 0 {
+		ctx.Input.SetMousePixelPos(ev.X, ev.Y, ctx.pixelMouseW, ctx.pixelMouseH)
+		return
+	}
+	ctx.Input.SetMousePos(ev.X, ev.Y)
+}
+
+// NavAction is a device-neutral navigation command. Hosts translate whatever
+// they have (a gamepad, a remote, a custom key map) into NavActions with
+// Context.Nav, so ntimgui needs no knowledge of the device.
+type NavAction uint8
+
+const (
+	// NavNext and NavPrev move focus through the widgets, wrapping around.
+	NavNext NavAction = iota
+	NavPrev
+	// NavUp and NavDown act inside the focused widget when it uses them (a
+	// ListBox selection), and otherwise move focus to the previous or next
+	// widget. With nothing focused they focus the last or first widget.
+	NavUp
+	NavDown
+	// NavLeft and NavRight adjust the focused widget (sliders, selectors,
+	// the text cursor).
+	NavLeft
+	NavRight
+	// NavActivate presses the focused widget.
+	NavActivate
+	// NavCancel closes the topmost popup, or clears focus.
+	NavCancel
+)
+
+// Nav queues a navigation command for the next frame. A gamepad typically
+// maps the D-pad to NavUp/NavDown/NavLeft/NavRight, A to NavActivate and B to
+// NavCancel.
+func (ctx *Context) Nav(action NavAction) {
+	var k KeyCode
+	switch action {
+	case NavNext:
+		k = KeyTab
+	case NavPrev:
+		k = KeyShiftTab
+	case NavUp:
+		k, ctx.navArrows = KeyUp, true
+	case NavDown:
+		k, ctx.navArrows = KeyDown, true
+	case NavLeft:
+		k = KeyLeft
+	case NavRight:
+		k = KeyRight
+	case NavActivate:
+		k = KeyEnter
+	case NavCancel:
+		k = KeyEscape
+	default:
+		return
+	}
+	ctx.Input.Keys = append(ctx.Input.Keys, k)
+}
+
+// SetArrowKeyNavigation controls whether Up and Down arrow keys that the
+// focused widget does not use move keyboard focus to the previous or next
+// widget. It is off by default, because hosts often use the arrow keys for
+// their own controls; it is always on inside popups and for Nav commands.
+func (ctx *Context) SetArrowKeyNavigation(on bool) {
+	ctx.arrowNav = on
 }
 
 // ProcessInput translates a Bubble Tea v2 message into InputState mutations.
@@ -112,7 +208,7 @@ func (ctx *Context) ProcessInput(msg tea.Msg) bool {
 
 	case tea.MouseClickMsg:
 		ev := m.Mouse()
-		ctx.Input.SetMousePos(ev.X, ev.Y)
+		ctx.setMouse(ev)
 		if ev.Button == tea.MouseLeft {
 			ctx.Input.MousePressed = true
 			ctx.Input.MouseDown = true
@@ -121,7 +217,7 @@ func (ctx *Context) ProcessInput(msg tea.Msg) bool {
 
 	case tea.MouseMotionMsg:
 		ev := m.Mouse()
-		ctx.Input.SetMousePos(ev.X, ev.Y)
+		ctx.setMouse(ev)
 		if ev.Button == tea.MouseLeft {
 			ctx.Input.MouseDown = true
 		}
@@ -129,7 +225,7 @@ func (ctx *Context) ProcessInput(msg tea.Msg) bool {
 
 	case tea.MouseReleaseMsg:
 		ev := m.Mouse()
-		ctx.Input.SetMousePos(ev.X, ev.Y)
+		ctx.setMouse(ev)
 		if ev.Button == tea.MouseLeft || ev.Button == tea.MouseNone || ctx.Input.MouseDown {
 			ctx.Input.MouseReleased = true
 			ctx.Input.MouseDown = false
@@ -138,7 +234,7 @@ func (ctx *Context) ProcessInput(msg tea.Msg) bool {
 
 	case tea.MouseWheelMsg:
 		ev := m.Mouse()
-		ctx.Input.SetMousePos(ev.X, ev.Y)
+		ctx.setMouse(ev)
 		switch ev.Button {
 		case tea.MouseWheelUp:
 			ctx.Input.WheelY--
