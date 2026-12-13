@@ -321,3 +321,227 @@ func TestPopupWithChildRegionNearEdgeIsCompleteOnItsFirstFrame(t *testing.T) {
 		t.Fatalf("dropdown changed after its opening frame:\nfirst:\n%s\nsecond:\n%s", first, second)
 	}
 }
+
+// A popup opened earlier in the frame than the widget being dragged must stop
+// that drag in the same frame, not one frame later.
+func TestPopupOpenedBeforeAnActiveWidgetStopsItsDragThatFrame(t *testing.T) {
+	for _, modal := range []bool{true, false} {
+		t.Run(fmt.Sprintf("modal=%v", modal), func(t *testing.T) {
+			ctx := New(WithScreenSize(40, 14), WithTheme(HUDTheme()))
+			val, text := 2.0, "hello world"
+			open := false
+			commits := 0
+			var panelRect Rect
+			build := func() {
+				runFrame(ctx, func() {
+					if open {
+						ctx.OpenPopup("Confirm")
+						open = false
+					}
+					begin := ctx.BeginPopup
+					if modal {
+						begin = ctx.BeginPopupModal
+					}
+					if begin("Confirm", WithPopupPos(Pt(20, 8))) {
+						ctx.Label("Sure?")
+						ctx.EndPopup()
+					}
+					ctx.SliderFloat("Gain", &val, 0, 100, "")
+					if ctx.IsItemDeactivatedAfterEdit() {
+						commits++
+					}
+					ctx.TextInput("##t", &text, 20)
+					ctx.BeginPanel("P", NewRect(0, 4, 16, 8))
+					for i := range 20 {
+						ctx.Text("row %d", i)
+					}
+					panelRect = ctx.panelStack[len(ctx.panelStack)-1].bounds
+					ctx.EndPanel()
+				})
+			}
+			build()
+
+			// Slider drag.
+			press(ctx, 1, 0)
+			build()
+			drag(ctx, 2, 0)
+			build()
+			before := val
+			open = true
+			drag(ctx, 30, 0)
+			build()
+			if val != before {
+				t.Fatalf("slider moved from %v to %v in the frame the popup opened", before, val)
+			}
+			drag(ctx, 35, 0)
+			build()
+			if val != before || commits != 1 {
+				t.Fatalf("after the popup opened: val=%v (was %v), commits=%d (want 1)", val, before, commits)
+			}
+			release(ctx, 35, 0)
+			build()
+			key(ctx, KeyEscape, build)
+			build()
+
+			// Panel drag by its title bar.
+			press(ctx, 8, 4)
+			build()
+			open = true
+			drag(ctx, 12, 6)
+			build()
+			drag(ctx, 14, 7)
+			build()
+			if panelRect.X != 0 || panelRect.Y != 4 {
+				t.Fatalf("panel moved to %+v while a popup was opening", panelRect)
+			}
+		})
+	}
+}
+
+func TestTextInputShowsTextAfterDeletingBackToTheLeft(t *testing.T) {
+	u := newTextUI("abcdefghij", 8) // six visible cells
+	u.keys(KeyEnd)
+	if got := u.visible(); got != "fghij " {
+		t.Fatalf("at the end the field shows %q", got)
+	}
+	for i := 1; i <= 5; i++ {
+		u.keys(KeyBackspace)
+	}
+	if u.value != "abcde" {
+		t.Fatalf("value = %q", u.value)
+	}
+	if got := u.visible(); got != "abcde " {
+		t.Fatalf("after deleting back to %q the field shows %q", u.value, got)
+	}
+	if got := u.cursorCol(t); got != u.rect.X+1+5 {
+		t.Fatalf("cursor column = %d, want %d", got, u.rect.X+6)
+	}
+
+	// Same when text is cut from the middle, or replaced by the host.
+	for _, tc := range []struct {
+		name string
+		do   func(u *textUI)
+		want string
+	}{
+		{"kill to start", func(u *textUI) { u.keys(KeyKillToStart) }, "      "},
+		{"kill word", func(u *textUI) { u.keys(KeyKillWord) }, "      "},
+		{"host shortens the value", func(u *textUI) { u.value = "xy"; u.build() }, "xy    "},
+		{"delete keeps the tail filled", func(u *textUI) {
+			u.keys(KeyLeft, KeyLeft, KeyLeft, KeyDelete, KeyDelete, KeyDelete)
+		}, "cdefg "},
+		{"cursor on the last rune needs no spare cell", func(u *textUI) {
+			u.keys(KeyLeft, KeyBackspace, KeyBackspace, KeyBackspace)
+		}, "bcdefj"},
+		{"wide runes", func(u *textUI) {
+			u.value = "日本語日本"
+			u.build()
+			u.keys(KeyEnd, KeyBackspace, KeyBackspace, KeyBackspace)
+		}, "日 本   "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := newTextUI("abcdefghij", 8)
+			u.keys(KeyEnd)
+			tc.do(u)
+			u.build()
+			if got := u.visible(); got != tc.want {
+				t.Fatalf("value %q shows as %q, want %q", u.value, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestShiftDragDoesNotDependOnEventFrequency(t *testing.T) {
+	run := func(steps int, integer bool) float64 {
+		ctx := New(WithScreenSize(101, 2))
+		f, n := 0.0, 0
+		build := func() {
+			runFrame(ctx, func() {
+				if integer {
+					ctx.SliderInt("##s", &n, 0, 100)
+				} else {
+					ctx.SliderFloat("##s", &f, 0, 100, "")
+				}
+			})
+		}
+		build()
+		press(ctx, 10, 0)
+		build()
+		ctx.Input.Shift = true
+		for i := 1; i <= steps; i++ {
+			drag(ctx, 10+50*i/steps, 0)
+			build()
+		}
+		if integer {
+			return float64(n)
+		}
+		return f
+	}
+	// 50 cells of a 100-cell track with Shift is a twentieth of the range.
+	for _, integer := range []bool{true, false} {
+		for _, steps := range []int{1, 2, 7, 50} {
+			if got := run(steps, integer); got != 15 {
+				t.Errorf("integer=%v: 50 cells in %d events gives %v, want 15", integer, steps, got)
+			}
+		}
+	}
+}
+
+func TestShiftDragCanBeToggledMidDrag(t *testing.T) {
+	ctx := New(WithScreenSize(101, 2))
+	f := 0.0
+	build := func() {
+		runFrame(ctx, func() { ctx.SliderFloat("##s", &f, 0, 100, "") })
+	}
+	build()
+	press(ctx, 10, 0)
+	build()
+	drag(ctx, 40, 0)
+	build() // absolute: 40
+	ctx.Input.Shift = true
+	drag(ctx, 60, 0)
+	build() // fine: 40 + 20/10
+	if f != 42 {
+		t.Fatalf("Shift pressed mid-drag: value %v, want 42", f)
+	}
+	ctx.Input.Shift = false
+	drag(ctx, 61, 0)
+	build()
+	if f != 61 {
+		t.Fatalf("Shift released mid-drag: value %v, want 61 (absolute)", f)
+	}
+	ctx.Input.Shift = true
+	drag(ctx, 71, 0)
+	build()
+	if f != 62 {
+		t.Fatalf("Shift pressed again: value %v, want 62", f)
+	}
+}
+
+func TestSliderWithTinyRangeAcceptsEdits(t *testing.T) {
+	for _, hi := range []float64{1e-8, 1e-12, 1e-300} {
+		t.Run(fmt.Sprint(hi), func(t *testing.T) {
+			ctx := New(WithScreenSize(21, 2))
+			val := 0.0
+			var changed bool
+			build := func() {
+				runFrame(ctx, func() { changed = ctx.SliderFloat("##s", &val, 0, hi, "") })
+			}
+			build()
+			_, id := ctx.GetID("##s")
+			ctx.SetFocus(id)
+			key(ctx, KeyRight, build)
+			if !changed || val != hi/20 {
+				t.Fatalf("Right: changed=%v val=%v, want %v", changed, val, hi/20)
+			}
+			press(ctx, 10, 0)
+			build()
+			if !changed || val != hi/2 {
+				t.Fatalf("drag to the middle: changed=%v val=%v, want %v", changed, val, hi/2)
+			}
+			build()
+			if changed {
+				t.Fatalf("holding still reported a change")
+			}
+		})
+	}
+}

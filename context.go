@@ -374,6 +374,13 @@ func (ctx *Context) markEdited(id ID) {
 	}
 }
 
+// dragging reports whether widget id is being dragged this frame. A popup
+// that opened earlier in the frame ends the drag at once; Active itself is
+// cleared at the next BeginFrame so the widget sees a normal deactivation.
+func (ctx *Context) dragging(id ID) bool {
+	return ctx.Active == id && !ctx.cancelActive && (ctx.Input.MouseDown || ctx.Input.MousePressed)
+}
+
 func (ctx *Context) registerFocusable(id ID) {
 	if ctx.keyboardBlocked() {
 		// A popup above this widget owns the keyboard.

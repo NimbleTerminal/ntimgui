@@ -359,28 +359,35 @@ func (ctx *Context) slider(label string, value *float64, minVal, maxVal float64,
 		}
 	}
 
-	if ctx.Active == id && (ctx.Input.MouseDown || ctx.Input.MousePressed) {
+	if ctx.dragging(id) {
 		// The thumb travels between the centres of the first and last cells.
 		dragID := hashString(id, "##dragx")
+		fineID := hashString(id, "##fine")
+		anchorXID := hashString(id, "##finex")
+		anchorValID := hashString(id, "##finev")
 		fx := ctx.Input.mouseCellX()
 		span := float64(max(1, trackRect.W-1))
 		if ctx.Input.Shift && !ctx.Input.MousePressed {
-			// Precision mode: move relative to an anchor, ten times finer. The
-			// anchor only advances when the value does, so small movements
-			// add up on a slider that snaps to whole units.
-			moved := snap(val + (fx-ctx.Storage.Float(dragID, fx))/span*(maxVal-minVal)*0.1)
-			if moved != val {
-				val = moved
-				ctx.Storage.SetFloat(dragID, fx)
+			// Precision mode: ten times finer, measured from where Shift went
+			// down. Working from that fixed anchor, not from the last frame,
+			// makes the result the same however many events the movement
+			// arrives in, and loses nothing to rounding on integer sliders.
+			if !ctx.Storage.Bool(fineID, false) {
+				ctx.Storage.SetBool(fineID, true)
+				ctx.Storage.SetFloat(anchorXID, ctx.Storage.Float(dragID, fx))
+				ctx.Storage.SetFloat(anchorValID, val)
 			}
+			ax := ctx.Storage.Float(anchorXID, fx)
+			val = snap(ctx.Storage.Float(anchorValID, val) + (fx-ax)*(maxVal-minVal)/span/10)
 		} else {
+			ctx.Storage.SetBool(fineID, false)
 			t := 0.0
 			if trackRect.W > 1 {
 				t = (fx - (float64(trackRect.X) + 0.5)) / span
 			}
 			val = snap(minVal + max(0, min(1, t))*(maxVal-minVal))
-			ctx.Storage.SetFloat(dragID, fx)
 		}
+		ctx.Storage.SetFloat(dragID, fx)
 	}
 
 	if ctx.Focus == id && ctx.Hot == id && ctx.Input.WheelY != 0 && !ctx.wheelUsed {
@@ -409,8 +416,10 @@ func (ctx *Context) slider(label string, value *float64, minVal, maxVal float64,
 		}
 	}
 
-	// Reaching a limit, or moving by less than one unit, is not an edit.
-	changed := math.Abs(val-orig) > 1e-9
+	// Reaching a limit, or moving by less than one unit, is not an edit. The
+	// comparison is exact: a fixed tolerance would swallow every edit on a
+	// range smaller than it.
+	changed := val != orig
 	if changed {
 		ctx.markEdited(id)
 		if value != nil {
@@ -556,7 +565,7 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 			}
 		}
 	}
-	if ctx.Active == id && (ctx.Input.MousePressed || ctx.Input.MouseDown) {
+	if ctx.dragging(id) {
 		// Place the cursor at the rune under the mouse.
 		target := ctx.Input.MouseX - inner.X
 		cur = off
@@ -658,6 +667,24 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 			first--
 		}
 		off = first
+
+		// After a deletion the text right of the offset may no longer fill
+		// the field. Scroll back to show what is to the left, rather than
+		// leave the field blank while it still holds text.
+		tail, end := 0, off
+		for end < len(runes) && tail < visW {
+			tail += runeCells(runes[end])
+			end++
+		}
+		if end == len(runes) {
+			if cur == len(runes) {
+				tail++ // room for the cursor after the last rune
+			}
+			for off > 0 && tail+runeCells(runes[off-1]) <= visW {
+				tail += runeCells(runes[off-1])
+				off--
+			}
+		}
 	}
 	ctx.Storage.SetInt(curID, cur)
 	ctx.Storage.SetInt(offID, off)
