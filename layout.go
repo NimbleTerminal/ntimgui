@@ -68,10 +68,11 @@ func (ctx *Context) AllocateRect(width, height int) Rect {
 
 	wasSameLine := false
 	var x, y int
-	if l.SameLineReq && !l.LastRect.Empty() {
+	sameLine := l.SameLineReq && !l.LastRect.Empty()
+	l.SameLineReq = false // a request with nothing to follow is dropped, not deferred
+	if sameLine {
 		x = l.LastRect.Right() + max(1, l.SpacingX)
 		y = l.LastRect.Y
-		l.SameLineReq = false
 		wasSameLine = true
 	} else if l.Flow == FlowHorizontal {
 		x = l.Cursor.X

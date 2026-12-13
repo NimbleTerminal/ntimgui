@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A multi-row widget such as `ListBox` no longer leaks its row height into the vertical advance of the widgets after it. Mixed-height `SameLine` rows still advance by the tallest widget in the row.
+- `SetCursorPos` resets the pending row height.
+- A `SameLine` call with no preceding widget is dropped instead of being applied to a later pair of widgets.
+
+### Dependencies
+
+- Update Bubble Tea to v2.3.0, Booba to v0.14.0, Ebitengine to v2.10.7, ntcanvas to v0.3.0, and ntpicture to v0.3.1. Bubble Tea now supports `GOOS=js` upstream, so `wasm.work` no longer replaces it with a fork.
+
 ## 0.3.0 (2026-11-18)
 
 ### Breaking change: ntui is now ntimgui
