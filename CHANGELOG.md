@@ -40,14 +40,14 @@ Measured on one frame of a 44x46 panel of about 30 widgets (sliders, plots, a li
 
 | Per frame | v0.3.0 | Now |
 | --- | --- | --- |
-| Build the frame (`BeginFrame` to `EndFrame`) | 40 allocations, 2,464 B | 0 |
-| `RasterBackend.RenderOver` | 1 allocation, about 9.5 kB | 0 |
-| `GlyphBackend.Render` | about 4,260 allocations | about 3,610 |
+| Build the frame (`BeginFrame` to `EndFrame`) | 39 allocations, 2.5 kB | 0 |
+| `RasterBackend.RenderOver` (540x864 px) | about 9,290 allocations, 51 kB, 1.7 ms | 0 allocations, 0.8 ms |
+| `GlyphBackend.Render` | about 4,260 allocations, 18 kB | about 3,610 allocations, 5 kB |
 
 - Strings that widgets build every frame (`"[x] " + label`, formatted slider values, panel titles) are remembered per widget and reused while their inputs are unchanged. A frame allocates only for what changed.
 - Sparkline values are normalized into storage the draw list reuses each frame. `DrawCmd.Values` from `Commands()` is therefore valid until the next `Reset` or `BeginFrame`; `Snapshot()` still returns independent copies.
 - Backends walk the draw list in place instead of copying it, and the glyph backend no longer converts a rune to a new string per cell.
-- `RasterBackend` fills rectangles a row at a time, roughly halving render time for the benchmark panel.
+- `RasterBackend` draws glyphs straight from the font mask instead of through a `font.Drawer` per rune, and fills rectangles a row at a time.
 - The remaining `GlyphBackend` allocations are inside ntcanvas, which copies the text of every cell written to a `GraphemeGrid`. Removing them needs a change in ntcanvas.
 
 ### Fixed
