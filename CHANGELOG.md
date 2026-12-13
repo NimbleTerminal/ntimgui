@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `IsItemActivated`, `IsItemDeactivated`, `IsItemEdited`, and `IsItemDeactivatedAfterEdit`, so a host can render cheaply while a slider is dragged and settle once on release without inspecting `ctx.Active`.
+- `Label`, `LabelMuted`, `Text`, `Separator`, `ProgressBar`, `KeyValue`, `TableRow`, and the plots now set `LastWidgetRect` and support `IsItemHovered` and `Tooltip`. Hovering them does not capture the mouse.
+
 ### Fixed
 
 - A multi-row widget such as `ListBox` no longer leaks its row height into the vertical advance of the widgets after it. Mixed-height `SameLine` rows still advance by the tallest widget in the row.

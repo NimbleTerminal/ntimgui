@@ -17,6 +17,16 @@ func displayWidth(s string) int {
 func recordWidget(ctx *Context, id ID, bounds Rect) {
 	ctx.LastWidgetID = id
 	ctx.LastWidgetRect = bounds
+	ctx.staticHovered = false
+}
+
+// recordStatic records a non-interactive widget so that LastWidgetRect,
+// IsItemHovered and Tooltip work on it. It never becomes Hot, so hovering it
+// does not capture the mouse.
+func recordStatic(ctx *Context, bounds Rect) {
+	ctx.LastWidgetID = 0
+	ctx.LastWidgetRect = bounds
+	ctx.staticHovered = ctx.Active == 0 && ctx.isMouseInRect(bounds)
 }
 
 // Label renders static left-aligned text at the current layout cursor.
@@ -33,6 +43,7 @@ func (ctx *Context) LabelMuted(text string) {
 func (ctx *Context) LabelStyled(text string, style WidgetStyle) {
 	w := max(1, displayWidth(text))
 	bounds := ctx.AllocateRect(w, 1)
+	recordStatic(ctx, bounds)
 	ctx.DrawList.AddText(bounds, text, AlignLeft, style)
 }
 
@@ -45,6 +56,7 @@ func (ctx *Context) Text(format string, args ...any) {
 func (ctx *Context) Separator() {
 	w := ctx.AvailableWidth()
 	bounds := ctx.AllocateRect(w, 1)
+	recordStatic(ctx, bounds)
 	ctx.DrawList.AddLine(bounds, ctx.Theme.Muted)
 }
 
@@ -139,8 +151,11 @@ func (ctx *Context) Checkbox(label string, checked *bool) bool {
 		val = !val
 		changed = true
 	}
-	if changed && checked != nil {
-		*checked = val
+	if changed {
+		ctx.markEdited(id)
+		if checked != nil {
+			*checked = val
+		}
 	}
 
 	mark := "[ ] "
@@ -195,8 +210,11 @@ func (ctx *Context) Toggle(label string, value *bool) bool {
 		val = !val
 		changed = true
 	}
-	if changed && value != nil {
-		*value = val
+	if changed {
+		ctx.markEdited(id)
+		if value != nil {
+			*value = val
+		}
 	}
 
 	pill := "(○─) "
@@ -243,6 +261,9 @@ func (ctx *Context) RadioButton(label string, active bool) bool {
 	}
 	if ctx.Focus == id && (ctx.Input.KeyPressed(KeyEnter) || ctx.Input.KeyPressed(KeySpace)) {
 		clicked = true
+	}
+	if clicked && !active {
+		ctx.markEdited(id)
 	}
 
 	prefix := "( ) "
@@ -341,8 +362,11 @@ func (ctx *Context) SliderFloat(label string, value *float64, minVal, maxVal flo
 	}
 
 	val = max(minVal, min(maxVal, val))
-	if changed && value != nil {
-		*value = val
+	if changed {
+		ctx.markEdited(id)
+		if value != nil {
+			*value = val
+		}
 	}
 
 	frac := (val - minVal) / (maxVal - minVal)
@@ -381,6 +405,7 @@ func (ctx *Context) ProgressBar(fraction float64, width int, overlay string) {
 		width = ctx.AvailableWidth()
 	}
 	bounds := ctx.AllocateRect(width, 1)
+	recordStatic(ctx, bounds)
 	if overlay == "" {
 		overlay = fmt.Sprintf("%d%%", int(math.Round(max(0, min(1, fraction))*100)))
 	}
@@ -484,8 +509,11 @@ func (ctx *Context) TextInput(label string, value *string, width int) bool {
 		}
 	}
 
-	if changed && value != nil {
-		*value = text
+	if changed {
+		ctx.markEdited(id)
+		if value != nil {
+			*value = text
+		}
 	}
 
 	style := ctx.Theme.Input

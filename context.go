@@ -47,6 +47,13 @@ type Context struct {
 	hitRegions       []Rect
 	focusOrder       []ID
 	editingText      bool
+
+	// Item lifecycle tracking for IsItemActivated and friends.
+	lastFrameActive ID   // Active as the previous frame's widgets left it
+	activeEdited    ID   // widget edited during its current activation
+	editedThisFrame ID   // widget whose value changed this frame
+	commitThisFrame ID   // widget forcing IsItemDeactivatedAfterEdit this frame
+	staticHovered   bool // mouse is over the last non-interactive widget
 }
 
 // New constructs a new immediate-mode UI Context.
@@ -93,6 +100,9 @@ func (ctx *Context) BeginFrame() {
 	ctx.LastWidgetID = 0
 	ctx.LastWidgetRect = Rect{}
 	ctx.editingText = false
+	ctx.editedThisFrame = 0
+	ctx.commitThisFrame = 0
+	ctx.staticHovered = false
 	ctx.idStack = append(ctx.idStack[:0], ID(fnvOffset64))
 	ctx.layoutStack = ctx.layoutStack[:0]
 	ctx.panelStack = ctx.panelStack[:0]
@@ -139,6 +149,12 @@ func (ctx *Context) EndFrame() {
 		ctx.Focus = 0
 		ctx.editingText = false
 	}
+
+	// A deactivation is observable for one frame; then forget its edit flag.
+	if prev := ctx.lastFrameActive; prev != 0 && ctx.Active != prev && ctx.activeEdited == prev {
+		ctx.activeEdited = 0
+	}
+	ctx.lastFrameActive = ctx.Active
 
 	// If the mouse button is no longer held down after frame resolution, clear Active.
 	if ctx.Input.MouseReleased || !ctx.Input.MouseDown {
@@ -191,9 +207,56 @@ func (ctx *Context) ClearFocus() {
 	ctx.Focus = 0
 }
 
-// IsItemHovered reports whether the most recently declared widget is Hot.
+// IsItemHovered reports whether the mouse is over the most recently declared
+// widget. Interactive widgets are hovered while Hot; non-interactive widgets
+// (Label, Separator, ProgressBar, KeyValue, TableRow, plots) are hovered while
+// the mouse is inside their rectangle and no other widget is Active.
 func (ctx *Context) IsItemHovered() bool {
-	return ctx.LastWidgetID != 0 && ctx.Hot == ctx.LastWidgetID
+	if ctx.LastWidgetID == 0 {
+		return ctx.staticHovered
+	}
+	return ctx.Hot == ctx.LastWidgetID
+}
+
+// IsItemActivated reports whether the most recently declared widget became
+// Active this frame (the mouse button went down on it).
+func (ctx *Context) IsItemActivated() bool {
+	id := ctx.LastWidgetID
+	return id != 0 && ctx.Active == id && ctx.lastFrameActive != id
+}
+
+// IsItemDeactivated reports whether the most recently declared widget stopped
+// being Active. It is true for exactly one frame per activation: the release
+// frame for click widgets, and the frame after release for drag widgets.
+func (ctx *Context) IsItemDeactivated() bool {
+	id := ctx.LastWidgetID
+	return id != 0 && ctx.lastFrameActive == id && ctx.Active != id
+}
+
+// IsItemEdited reports whether the most recently declared widget changed its
+// value this frame.
+func (ctx *Context) IsItemEdited() bool {
+	return ctx.LastWidgetID != 0 && ctx.editedThisFrame == ctx.LastWidgetID
+}
+
+// IsItemDeactivatedAfterEdit reports whether the most recently declared widget
+// finished an interaction that changed its value. Use it to commit or settle
+// work that is too heavy to redo on every frame of a drag: it is true once
+// when a dragged slider is released, on the release frame of a click widget,
+// on each keyboard edit, and when an edited TextInput loses focus.
+func (ctx *Context) IsItemDeactivatedAfterEdit() bool {
+	id := ctx.LastWidgetID
+	if id == 0 {
+		return false
+	}
+	if ctx.commitThisFrame == id {
+		return true
+	}
+	if ctx.IsItemDeactivated() {
+		return ctx.activeEdited == id
+	}
+	// An edit made without a mouse activation (keyboard) is complete at once.
+	return ctx.editedThisFrame == id && ctx.Active != id
 }
 
 // IsItemActive reports whether the most recently declared widget is Active.
@@ -227,6 +290,14 @@ func (ctx *Context) WantCaptureMouse() bool {
 // block single-letter application shortcuts (like 'q' or 'g').
 func (ctx *Context) WantCaptureKeyboard() bool {
 	return ctx.editingText
+}
+
+// markEdited records that the widget id changed its value this frame.
+func (ctx *Context) markEdited(id ID) {
+	ctx.editedThisFrame = id
+	if ctx.Active == id || ctx.lastFrameActive == id {
+		ctx.activeEdited = id
+	}
 }
 
 func (ctx *Context) registerFocusable(id ID) {

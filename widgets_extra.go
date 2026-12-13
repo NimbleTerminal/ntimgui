@@ -50,6 +50,7 @@ func (ctx *Context) TabBar(label string, active *int, tabs []string) bool {
 		if clicked && cur != i {
 			cur = i
 			changed = true
+			ctx.markEdited(id)
 		}
 
 		var style WidgetStyle
@@ -141,8 +142,11 @@ func (ctx *Context) Combo(label string, selected *int, items []string) bool {
 		}
 	}
 
-	if changed && selected != nil {
-		*selected = idx
+	if changed {
+		ctx.markEdited(id)
+		if selected != nil {
+			*selected = idx
+		}
 	}
 
 	style := ctx.widgetStyleFor(id)
@@ -380,6 +384,7 @@ func (ctx *Context) plotSeries(label string, values []float64, width, height int
 	}
 
 	bounds := ctx.AllocateRect(width, height)
+	recordStatic(ctx, bounds)
 	ctx.DrawList.AddSparkline(bounds, norm, histogram, overlay, ctx.Theme.Normal)
 }
 
@@ -433,6 +438,7 @@ func (ctx *Context) ColorEdit(label string, col *RGBA) bool {
 func (ctx *Context) KeyValue(key, value string) {
 	w := ctx.AvailableWidth()
 	bounds := ctx.AllocateRect(w, 1)
+	recordStatic(ctx, bounds)
 	keyW := min(w/2, max(8, displayWidth(key)+2))
 	ctx.DrawList.AddText(Rect{X: bounds.X, Y: bounds.Y, W: keyW, H: 1}, key, AlignLeft, ctx.Theme.Muted)
 	ctx.DrawList.AddText(Rect{X: bounds.X + keyW, Y: bounds.Y, W: max(1, w-keyW), H: 1}, value, AlignRight, ctx.Theme.Text)
@@ -443,6 +449,7 @@ func (ctx *Context) KeyValue(key, value string) {
 func (ctx *Context) TableRow(cols []string, widths []int, header bool) {
 	availW := ctx.AvailableWidth()
 	bounds := ctx.AllocateRect(availW, 1)
+	recordStatic(ctx, bounds)
 	style := ctx.Theme.Text
 	if header {
 		style = ctx.Theme.PanelTitle
