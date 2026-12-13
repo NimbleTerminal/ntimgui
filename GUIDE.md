@@ -103,9 +103,20 @@ if ui.TextInput("Search", &m.filterQuery, 18) {
 }
 ```
 
-### Selectors: `TabBar`, `Combo`, and `ListBox`
+`SliderFloat`, `SliderInt` and `ColorEdit` drag with sub-cell precision when the host
+supplies pixel coordinates (see section 8). Holding Shift while dragging moves the
+value ten times finer, Left/Right step a focused slider, and the mouse wheel steps a
+slider that is both focused and hovered.
 
-All three bind to an `*int` index into a `[]string` slice:
+`TextInput` is a single-line editor. While it has focus, typed and pasted text goes in
+at the cursor; Left/Right/Home/End move it; Backspace and Delete remove the rune before
+and under it; Ctrl+A/E jump to the ends and Ctrl+K/U/W delete to the end, to the start,
+and the previous word. Clicking in the field places the cursor, and long text scrolls
+to keep the cursor visible. Enter or Escape ends editing.
+
+### Selectors: `TabBar`, `Combo`, `Dropdown`, and `ListBox`
+
+All four bind to an `*int` index into a `[]string` slice:
 
 ```go
 // Horizontal TabBar
@@ -116,6 +127,11 @@ ui.TabBar("MainTabs", &m.activeTab, tabs)
 backends := []string{"Glyph (ntcanvas)", "Raster (Kitty)", "Raster (Sixel)"}
 if ui.Combo("Backend", &m.backendIdx, backends) {
     m.switchBackend(m.backendIdx)
+}
+
+// Drop-down selector: opens its list in a popup over the widgets below
+if ui.Dropdown("Quality", &m.qualityIdx, []string{"Low", "Medium", "High"}) {
+    m.setQuality(m.qualityIdx)
 }
 
 // Scrollable bordered list box (mouse wheel + Up/Down arrow keys)
@@ -250,6 +266,53 @@ ui.Spacing(1)
 ui.Separator()
 ```
 
+### Scrolling: panels and child regions
+
+A panel whose content is taller than the panel scrolls: with the mouse wheel over it,
+with PageUp/PageDown, by dragging the one-cell scrollbar on its right border, and
+automatically to keep a widget focused with Tab in view. `BeginChild` / `EndChild` give
+the same behavior to any region inside a panel or at the root:
+
+```go
+ui.BeginChild("log", 0, 8) // width 0 = available width; 8 rows including the border
+for _, line := range m.logLines {
+    ui.Label(line)
+}
+ui.EndChild() // always call EndChild, whatever BeginChild returned
+```
+
+The wheel goes to the innermost region that can scroll, so a `ListBox` or child region
+inside a panel scrolls without also scrolling the panel. Pass `WithChildBorder(false)`
+for a borderless region.
+
+### Asking about the last widget
+
+After any widget, `LastWidgetRect` holds its rectangle and these queries describe it:
+
+| Query | True when |
+| --- | --- |
+| `IsItemHovered()` | The mouse is over it. Works for static widgets (`Label`, `ProgressBar`, `Separator`, `KeyValue`, plots) too, so `Tooltip` can follow them. |
+| `IsItemActive()` | The mouse button is held on it. |
+| `IsItemFocused()` | It has keyboard focus. |
+| `IsItemActivated()` | The mouse button went down on it this frame. |
+| `IsItemEdited()` | Its value changed this frame. |
+| `IsItemDeactivated()` | The interaction ended. True for one frame. |
+| `IsItemDeactivatedAfterEdit()` | The interaction ended and changed the value. True for one frame. |
+
+Use the last one to do expensive work once per edit instead of on every frame of a drag:
+
+```go
+if ui.SliderFloat("Exposure", &m.exposure, 0, 4, "%.2f") {
+    m.renderDraft() // cheap, every frame of the drag
+}
+if ui.IsItemDeactivatedAfterEdit() {
+    m.renderFinal() // once, when the slider is released
+}
+```
+
+It is also true on each keyboard step of a slider, on the release of a click widget,
+and when an edited `TextInput` loses focus.
+
 ---
 
 ## 5. Preventing Input Bleed into 3D Viewports (`nt3d`)
@@ -274,6 +337,10 @@ case tea.KeyPressMsg:
 }
 ```
 
+`WantCaptureKeyboard()` is also true while a popup, modal or menu is open, and
+`WantCaptureMouse()` is true while a modal is open and for the click that dismisses a
+popup.
+
 ---
 
 ## 6. Choosing a Render Backend
@@ -286,6 +353,7 @@ The same `ui.DrawList` generated between `BeginFrame()` and `EndFrame()` can be 
 2. **Raster Backend (`ntimgui.RasterBackend`)**:
    - Scales cell coordinates by `(CellPixelWidth, CellPixelHeight)` and alpha-blends translucent HUD panels, pixel sliders, and `basicfont` text directly onto an `*image.RGBA` buffer (`raster.RenderToImage(rgbaImg, ui.DrawList)`).
    - Ideal for compositing a HUD directly onto an `nt3d` framebuffer before presenting via `ntpicture` (Kitty / Sixel / iTerm2 graphics protocols).
+   - Text is locked to the cell grid at every cell size, so columns match the glyph backend and the rectangles used for hit-testing. The built-in 7x13 font is enlarged by whole multiples when the cell allows (2x at 18x36), and common symbols (`◆ ◐ … ✓ ✕ ▲ ▼`, block elements, box drawing) are drawn as shapes scaled to the cell. Pass `WithFontFace` to use your own face at its own size.
 
 
 ## 7. Ebitengine overlays and snapshot ownership
@@ -364,3 +432,119 @@ desktop graphics environment. Set `NTUI_TEST_IMAGE=/tmp/ntimgui.png` to export a
 light/dark rendering contact sheet. GPU tests use readback only for assertions;
 the backend itself never reads pixels. Font redistribution terms are in
 [ebiten/FONT-LICENSE.txt](ebiten/FONT-LICENSE.txt).
+
+## 8. Popups, modals and menus
+
+Popups are drawn on their own layer, above every panel and below tooltips, wherever in
+the frame they are declared. They size themselves to their content and stay on screen.
+
+```go
+if ui.Button("Options") {
+    ui.OpenPopup("options")
+}
+if ui.BeginPopup("options") { // true while open; call EndPopup only then
+    if ui.MenuItem("Reset camera", "R") {
+        m.resetCamera()
+    }
+    ui.MenuItemChecked("Show grid", "G", &m.showGrid)
+    ui.EndPopup()
+}
+```
+
+- `OpenPopup(name)` and `BeginPopup(name)` must run in the same ID scope (the same panel and `PushID` nesting).
+- A popup closes on Escape, on a click outside it, when a `MenuItem` inside it is chosen, or through `CloseCurrentPopup()`. The click that dismisses a popup does nothing else.
+- While the cursor is over a popup, widgets beneath it do not react to the mouse. Keyboard focus stays in the topmost popup, where Up/Down move between its widgets.
+- `WithPopupPos`, `WithPopupSize` and `WithPopupTitle` override the placement, size and title.
+
+A modal blocks everything beneath it until it closes. It is centered, titled with its
+name, and does not close on an outside click:
+
+```go
+if ui.BeginPopupModal("Delete mesh?") {
+    ui.Label("This cannot be undone.")
+    if ui.Button("Delete") {
+        m.deleteMesh()
+        ui.CloseCurrentPopup()
+    }
+    ui.SameLine()
+    if ui.Button("Cancel") {
+        ui.CloseCurrentPopup()
+    }
+    ui.EndPopup()
+}
+```
+
+A menu bar spans the top row of the screen. `BeginMenu` inside another menu makes a submenu:
+
+```go
+if ui.BeginMainMenuBar() {
+    if ui.BeginMenu("File") {
+        if ui.MenuItem("Open…", "Ctrl+O") {
+            m.open()
+        }
+        if ui.BeginMenu("Export") {
+            if ui.MenuItem("PNG", "") {
+                m.exportPNG()
+            }
+            ui.EndMenu()
+        }
+        ui.EndMenu()
+    }
+    ui.EndMainMenuBar()
+}
+```
+
+Shortcut text is only displayed; handle the key in your own update loop.
+
+## 9. Pointer precision, keyboard and gamepad navigation
+
+**Pixel coordinates.** Layout always works in cells, so both backends stay compatible.
+When the host knows the pointer position in pixels, pass it and continuous widgets use it:
+
+```go
+// A host window or framebuffer: set the position yourself each frame.
+ui.Input.SetMousePixelPos(px, py, cellW, cellH)
+
+// Bubble Tea with SGR-pixel mouse reporting: let ProcessInput convert.
+ui.SetPixelMouse(cellW, cellH)
+```
+
+**Keyboard.** Tab and Shift+Tab move focus through every widget. Enter or Space
+activates the focused one. Left/Right adjust sliders and selectors, Up/Down move within
+a `ListBox`. Call `ui.SetArrowKeyNavigation(true)` to let Up/Down that the focused
+widget does not use move focus to the neighboring widget; it is off by default because
+hosts often use the arrow keys themselves.
+
+**Gamepads and other devices.** ntimgui does not depend on any input library. Translate
+your device into `NavAction` commands:
+
+```go
+// With ntgamepad, or any other source of button events:
+switch button {
+case dpadUp:
+    ui.Nav(ntimgui.NavUp)
+case dpadDown:
+    ui.Nav(ntimgui.NavDown) // with nothing focused, focuses the first widget
+case dpadLeft:
+    ui.Nav(ntimgui.NavLeft)
+case dpadRight:
+    ui.Nav(ntimgui.NavRight)
+case buttonA:
+    ui.Nav(ntimgui.NavActivate)
+case buttonB:
+    ui.Nav(ntimgui.NavCancel) // closes the top popup, or clears focus
+}
+```
+
+`NavUp` and `NavDown` act inside the focused widget when it uses them (a list
+selection) and otherwise move focus, so a D-pad alone reaches every widget.
+
+## 10. Performance
+
+A frame whose widgets and values did not change allocates nothing while it is built,
+and `RasterBackend.RenderOver` allocates nothing while it draws. Two things to know:
+
+- Labels built with `fmt.Sprintf` in your own code allocate in your code. `ui.Text(format, args...)` formats only when its arguments change.
+- `DrawCmd.Values` returned by `DrawList.Commands()` is valid until the next `BeginFrame`. Use `Snapshot()` to keep a frame longer.
+
+Run `go test -bench Frame -benchmem` for the figures on your machine.

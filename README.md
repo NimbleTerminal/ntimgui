@@ -88,9 +88,11 @@ func (m *model) View() tea.View {
 
 ## Widgets & Themes
 
-- **Containers & Navigation**: `BeginPanel` / `EndPanel` (draggable, collapsible, z-ordered floating panels), `CollapsingHeader`, `TabBar`, `TreeNode` / `TreePop`, `Separator`, `BeginHorizontal` / `EndHorizontal`, `SameLine`
-- **Controls & Inputs**: `Button`, `Checkbox`, `RadioButton`, `SliderFloat`, `SliderInt`, `InputText`, `Combo`, `ListBox`, `ColorEdit`
-- **Data Display & Telemetry**: `Text`, `TextColored`, `KeyValue`, `TableRow`, `ProgressBar`, `PlotLines`, `PlotHistogram`
+- **Containers & Navigation**: `BeginPanel` / `EndPanel` (draggable, collapsible, scrollable floating panels), `BeginChild` / `EndChild` (scrollable regions), `CollapsingHeader`, `TabBar`, `TreeNode` / `TreePop`, `Separator`, `BeginHorizontal` / `EndHorizontal`, `SameLine`
+- **Popups & Menus**: `OpenPopup` / `BeginPopup` / `EndPopup`, `BeginPopupModal`, `BeginMainMenuBar`, `BeginMenu` / `EndMenu`, `MenuItem`, `MenuItemChecked`
+- **Controls & Inputs**: `Button`, `Checkbox`, `Toggle`, `RadioButton`, `SliderFloat`, `SliderInt`, `TextInput`, `Combo`, `Dropdown`, `ListBox`, `ColorEdit`
+- **Data Display & Telemetry**: `Label`, `Text`, `LabelStyled`, `KeyValue`, `TableRow`, `ProgressBar`, `PlotLines`, `PlotHistogram`, `Tooltip`
+- **Input**: mouse, keyboard (Tab focus, arrows, Enter/Space), sub-cell pixel pointers, and device-neutral `Nav` commands for gamepads
 - **Built-in Themes**: `DefaultTheme()`, `HUDTheme()`, `AmberTheme()`, `CyberpunkTheme()`, `LightTheme()`
 
 For a minimal standalone Ebitengine window, run `task run-ebiten` or
