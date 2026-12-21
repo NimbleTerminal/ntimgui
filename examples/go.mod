@@ -4,7 +4,7 @@ go 1.26.8
 
 require (
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.3.0
+	charm.land/bubbletea/v2 v2.4.1
 	github.com/hajimehoshi/ebiten/v2 v2.10.7
 	nimbleterminal.dev/booba v0.14.0
 	nimbleterminal.dev/ntcanvas v0.3.1
