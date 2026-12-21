@@ -3,7 +3,7 @@ module nimbleterminal.dev/ntimgui
 go 1.26.8
 
 require (
-	charm.land/bubbletea/v2 v2.3.0
+	charm.land/bubbletea/v2 v2.4.1
 	github.com/hajimehoshi/ebiten/v2 v2.10.7
 	github.com/mattn/go-runewidth v0.0.33
 	golang.org/x/image v0.49.0
