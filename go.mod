@@ -5,7 +5,7 @@ go 1.26.8
 require (
 	charm.land/bubbletea/v2 v2.3.0
 	github.com/hajimehoshi/ebiten/v2 v2.10.7
-	github.com/mattn/go-runewidth v0.0.33
+	github.com/mattn/go-runewidth v0.0.34
 	golang.org/x/image v0.49.0
 	nimbleterminal.dev/ntcanvas v0.3.1
 )
