@@ -1,5 +1,5 @@
 // Workspace for browser builds and WASM tests that span the library and examples.
-go 1.26.8
+go 1.27.0
 
 use (
 	.

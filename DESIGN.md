@@ -45,7 +45,7 @@ We are designing **`ntimgui`** (`nimbleterminal.dev/ntimgui`), a lightweight, pu
 
 - **Module Path**: `nimbleterminal.dev/ntimgui`
 - **Package Name**: `ntimgui`
-- **Go Version**: Go 1.26+ (`CGO_ENABLED=0` compatible, native + `js/wasm`)
+- **Go Version**: Go 1.27+ (`CGO_ENABLED=0` compatible, native + `js/wasm`)
 
 | File | Responsibility |
 | --- | --- |
