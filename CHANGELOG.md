@@ -5,7 +5,7 @@
 ### Changed
 
 - **Requires Go 1.27**, up from 1.26.8.
-- Update Bubble Tea to v2.4.2, and the demos to ntpicture v0.4.0 and Booba v0.16.1.
+- Update Bubble Tea to v2.4.2 and ntcanvas to v0.4.0, and the demos to ntpicture v0.4.0 and Booba v0.16.1.
 
 ## 0.4.0 (2026-12-13)
 
